@@ -928,19 +928,42 @@ void main(){
     }
   }
 
-  // Rays: moonlight shafts
+  // Dark figures on infinite grid - appear and vanish like trees
   if(rays > 0.01){
-    for(int i=0;i<3;i++){
-      float fi=float(i);
-      vec3 bO = vec3(hash(vec2(fi,3.0))*14.0-7.0, 12.0, ro.z+hash(vec2(fi,4.0))*20.0-10.0);
-      vec3 bDir = normalize(vec3(sin(t*0.1+fi*2.09)*0.2, -1.0, cos(t*0.1+fi)*0.2));
-      vec3 v = bO-ro;
-      vec3 cr = cross(rd, bDir);
-      float denom = dot(cr,cr);
-      if(denom > 0.001){
-        float perp = abs(dot(v,cr))/sqrt(denom);
-        float beam = exp(-perp*perp*3.0)*rays*0.06;
-        col += vec3(0.5) * beam;
+    float fSp = 14.0;
+    vec2 camCell = floor(ro.xz / fSp);
+    for(int cx=-1;cx<=1;cx++){
+      for(int cz=0;cz<=4;cz++){
+        vec2 cid = camCell + vec2(float(cx), float(cz));
+        float chance = hash(cid*31.0);
+        if(chance > 0.6){
+          vec2 figXZ = (cid+0.5)*fSp + (vec2(hash(cid+0.1),hash(cid+0.2))-0.5)*fSp*0.6;
+          vec3 fBase = vec3(figXZ.x, 0.0, figXZ.y);
+          vec3 toF = fBase-ro;
+          float dep = dot(toF, fwd);
+          if(dep > 5.0 && dep < 55.0){
+            vec2 sc = vec2(dot(toF,right),dot(toF,up))/dep*zmF;
+            vec2 fp = (origUv-sc)*dep/zmF;
+            float fID = hash(cid*17.0);
+            // Eye height: varies per figure, roughly human head height
+            float eyeH = 0.3 + fID*fID*3.7;
+            // Jerky look direction
+            float jerk = floor(t*0.25+fID*11.0);
+            float jTilt = (hash(vec2(jerk,fID*7.0))-0.5)*0.12;
+            float eyeX = jTilt;
+            float eyeY = eyeH;
+            // Two glowing points
+            float le = length(fp-vec2(eyeX-0.08, eyeY));
+            float re = length(fp-vec2(eyeX+0.08, eyeY));
+            float eyeGlow = exp(-le*le*1200.0)+exp(-re*re*1200.0);
+            // Rare blink
+            float blink = smoothstep(0.0,0.05, abs(sin(t*0.4+fID*17.0))-0.03);
+            // Fade with distance
+            float distFade = 1.0-smoothstep(30.0, 55.0, dep);
+            float intensity = rays*(0.4+pulse*0.6)*distFade;
+            col += vec3(0.8)*eyeGlow*blink*intensity;
+          }
+        }
       }
     }
   }
