@@ -1,0 +1,38 @@
+{
+  "params": {
+    "speed": 0.79,
+    "fog": 0.4,
+    "zoom": 0.11,
+    "grain": 0.08,
+    "cloudcover": 0.3,
+    "cloudspeed": 0.4,
+    "edgeglow": 0.55,
+    "edgespeed": 0.15,
+    "orbspeed": 0.4
+  },
+  "toggles": {
+    "slow": false
+  },
+  "midi_map": {
+    "dev:1:ch11:note:36": {
+      "target": "edgepulse",
+      "type": "trigger"
+    },
+    "dev:1:ch4:note:36": {
+      "target": "orbs",
+      "type": "trigger"
+    },
+    "dev:1:ch1:note:36": {
+      "target": "rays",
+      "type": "trigger"
+    },
+    "dev:1:ch8:note:36": {
+      "target": "corrupt",
+      "type": "trigger"
+    },
+    "dev:1:ch3:note:36": {
+      "target": "pulse",
+      "type": "trigger"
+    }
+  }
+}
