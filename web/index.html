@@ -1,0 +1,1150 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>MIDI Visual Control</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a10;color:#ccc;font-family:'Courier New',monospace;padding:12px;overflow-x:hidden;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:12px 0 8px;border-bottom:1px solid #1a1a1a;padding-bottom:4px}
+.row{display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap}
+.btn{padding:12px 10px;border:1px solid #2a2a2a;border-radius:5px;background:#0e0e18;font-size:13px;color:#888;font-family:inherit;cursor:pointer;text-align:center;flex:1 1 0;min-width:60px;touch-action:manipulation;transition:all .08s}
+.btn:active{transform:scale(.95)}
+.btn.on{background:#fff;color:#000;border-color:#fff}
+.btn.fire{background:#ff3366;color:#fff;border-color:#ff3366}
+.btn.learn{background:#ffaa00;color:#000;border-color:#ffaa00;animation:blink .5s infinite}
+@keyframes blink{50%{opacity:.5}}
+.sw{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.sw span{font-size:12px;color:#666;min-width:55px}
+.sw input{flex:1;-webkit-appearance:none;height:6px;background:#1a1a2a;outline:none;border-radius:3px}
+.sw input::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;background:#888;border-radius:50%}
+.sw .vl{font-size:11px;color:#555;min-width:35px;text-align:right}
+.midi-ind{display:inline-block;width:8px;height:8px;border-radius:50%;background:#333;margin-left:6px;transition:background .1s}
+.midi-ind.active{background:#0f0}
+.status{font-size:10px;color:#333;text-align:center;margin-top:8px}
+.dev-item{display:flex;align-items:center;gap:6px;padding:4px 8px;background:#0a0a12;border:1px solid #1a1a1a;border-radius:3px;margin:2px 0;font-size:11px;color:#aaa}
+.dev-item .dev-badge{background:#1a3a1a;color:#4f4;padding:1px 5px;border-radius:2px;font-size:10px}
+.dev-item .del{color:#f44;cursor:pointer;font-weight:bold;margin-left:auto}
+.action-row{display:flex;gap:6px;margin-top:10px}
+.action-btn{padding:10px;border:1px solid #2a2a2a;border-radius:4px;background:#0e0e18;color:#666;font-size:12px;cursor:pointer;flex:1;text-align:center;font-family:inherit}
+.action-btn:active{background:#1a1a2a}
+.section{background:#08080e;border:1px solid #151520;border-radius:6px;padding:10px;margin-bottom:10px}
+/* Tabs */
+.tab-bar{display:flex;gap:0;margin-bottom:10px}
+.tab-btn{flex:1;padding:10px;text-align:center;font-size:13px;color:#555;background:#08080e;border:1px solid #1a1a2a;cursor:pointer;font-family:inherit;letter-spacing:1px;text-transform:uppercase;transition:all .15s}
+.tab-btn:first-child{border-radius:6px 0 0 6px}
+.tab-btn:last-child{border-radius:0 6px 6px 0}
+.tab-btn.active{color:#fff;background:#1a1a2a;border-color:#333}
+.tab-content{display:none}
+.tab-content.active{display:block}
+/* Routing header */
+.routing-header{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.routing-header h2{margin:0}
+.routing-btns{display:flex;gap:6px}
+/* Block diagram */
+.diagram{position:relative;min-height:400px;border:1px solid #1a1a2a;border-radius:4px;overflow:hidden}
+.diagram-inner{position:absolute;top:0;left:0;width:100%;height:100%;transform-origin:0 0}
+.diagram-svg{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2}
+.diagram-svg path{pointer-events:stroke;cursor:pointer}
+.block{padding:6px 10px;border:1px solid #2a2a2a;border-radius:4px;background:#0e0e18;font-size:11px;color:#888;cursor:grab;white-space:nowrap;transition:border-color .15s,color .15s,box-shadow .15s;position:absolute;z-index:1;user-select:none}
+.block.dragging{cursor:grabbing;z-index:10;opacity:.85}
+.block:hover{border-color:#555}
+.block.selected{border-color:#ffaa00;color:#ffaa00;box-shadow:0 0 8px rgba(255,170,0,.2)}
+.block.input-block .del{position:absolute;top:-4px;right:-4px;width:14px;height:14px;background:#f44;color:#fff;border-radius:50%;font-size:9px;line-height:14px;text-align:center;cursor:pointer;display:none}
+.block.input-block:hover .del{display:block}
+.block.clock-block{border-color:#2a2a1a;border-left:3px solid #fa0}
+.block.flash-green{border-color:#0f0;color:#0f0;box-shadow:0 0 8px rgba(0,255,0,.3)}
+.block.output-block.connected{border-color:#444;color:#aaa}
+.block.output-block.has-route{border-left:3px solid #4f4}
+.dev-badge{background:#1a3a1a;color:#4f4;padding:0 3px;border-radius:2px;font-size:9px;margin-right:3px}
+.input-label{display:flex;flex-direction:column;line-height:1.3}
+.input-alias{color:#ccc;font-size:11px}
+.input-key{color:#555;font-size:9px}
+.alias-input{background:#0a0a10;color:#ccc;border:1px solid #ffaa00;padding:2px 4px;font-size:11px;font-family:inherit;border-radius:3px;width:80px;outline:none}
+/* Logic nodes */
+.logic-block{border:1px solid #444;border-radius:5px;background:#0e0e18;padding:0;cursor:grab;display:flex;flex-direction:row;align-items:stretch;min-width:80px;transition:border-color .15s,color .15s,box-shadow .15s;position:absolute;z-index:1;user-select:none}
+.logic-block.dragging{cursor:grabbing;z-index:10;opacity:.85}
+.logic-block:hover{border-color:#666}
+.logic-block.selected{border-color:#ffaa00;box-shadow:0 0 8px rgba(255,170,0,.2)}
+.logic-block .del{position:absolute;top:-5px;right:-5px;width:14px;height:14px;background:#f44;color:#fff;border-radius:50%;font-size:9px;line-height:14px;text-align:center;cursor:pointer;display:none;z-index:2}
+.logic-block:hover .del{display:block}
+.logic-ports{display:flex;flex-direction:column;justify-content:center;gap:2px;padding:3px 0 3px 4px}
+.logic-port{font-size:9px;color:#666;padding:2px 3px;border-radius:2px;cursor:pointer;transition:all .1s}
+.logic-port:hover{color:#ffaa00}
+.logic-port.connected{color:#4f4}
+.logic-body{padding:4px 8px;font-size:11px;color:#aaa;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+.logic-type{font-weight:bold;color:#ff8800;font-size:12px}
+.logic-window{font-size:8px;color:#555}
+.logic-out-port{display:flex;align-items:center;padding:2px 4px 2px 0;font-size:9px;color:#666;cursor:pointer}
+.logic-out-port:hover{color:#ffaa00}
+.logic-out-port.connected{color:#4f4}
+.logic-out-port.add-out{color:#444;font-size:11px;justify-content:flex-end}
+.learn-input-btn{padding:8px 12px;border:1px dashed #444;border-radius:4px;background:transparent;color:#666;font-size:11px;cursor:pointer;text-align:center;font-family:inherit;transition:all .15s}
+.learn-input-btn:hover{border-color:#ffaa00;color:#ffaa00}
+.learn-input-btn.waiting{border-color:#ffaa00;color:#ffaa00;animation:blink .5s infinite}
+/* Condition popup */
+.cond-popup{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:#111;border:1px solid #333;border-radius:6px;padding:14px;z-index:100;min-width:220px;box-shadow:0 4px 20px rgba(0,0,0,.8)}
+.cond-popup h3{font-size:12px;color:#888;margin-bottom:10px;text-transform:uppercase;letter-spacing:1px}
+.cond-popup select,.cond-popup input{background:#0a0a10;color:#ccc;border:1px solid #333;padding:6px;font-size:12px;font-family:inherit;border-radius:3px;width:100%;margin-bottom:8px}
+.cond-popup .cond-row{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.cond-popup .cond-row label{font-size:11px;color:#666;min-width:50px}
+.cond-popup .cond-btns{display:flex;gap:6px;margin-top:8px}
+.cond-popup .cond-btns div{flex:1;padding:8px;text-align:center;border:1px solid #333;border-radius:4px;cursor:pointer;font-size:11px;color:#888;font-family:inherit}
+.cond-popup .cond-btns div:hover{border-color:#666;color:#ccc}
+.cond-popup .cond-btns .del-btn{border-color:#f44;color:#f44}
+.overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.5);z-index:99}
+</style>
+</head>
+<body>
+<div class="tab-bar">
+  <div class="tab-btn active" data-tab="control">Control</div>
+  <div class="tab-btn" data-tab="midi">MIDI</div>
+  <div class="tab-btn" data-tab="screen">Screen</div>
+</div>
+
+<div id="tab-control" class="tab-content active">
+  <div class="section"><h2>Scene</h2><div class="row" id="scenes"></div></div>
+  <div class="section"><h2>Triggers <span class="midi-ind" id="midi-light"></span></h2><div class="row" id="triggers"></div></div>
+  <div class="section"><h2>Parameters</h2><div id="params"></div></div>
+  <div class="action-row"><div class="action-btn" id="save-btn">Save</div><div class="action-btn" id="load-btn">Load</div><div class="action-btn" id="export-btn">Export</div><div class="action-btn" id="import-btn">Import</div></div>
+  <input type="file" id="import-file" accept=".json" style="display:none">
+</div>
+
+<div id="tab-midi" class="tab-content">
+  <div class="section">
+    <h2>MIDI Devices</h2>
+    <div id="midi-devices"></div>
+    <div style="margin-top:6px;display:flex;gap:6px;align-items:center">
+      <select id="midi-port-sel" style="flex:1;background:#111;color:#ccc;border:1px solid #333;padding:6px;font-size:11px;font-family:inherit;border-radius:3px"><option value="">-- select port --</option></select>
+      <div class="action-btn" id="midi-add-btn" style="flex:0;padding:6px 12px;font-size:11px">+ Add</div>
+    </div>
+  </div>
+  <div class="section">
+    <div class="routing-header">
+      <h2>MIDI Routing <span class="midi-ind" id="midi-light2"></span></h2>
+      <div class="routing-btns">
+        <div class="learn-input-btn" id="learn-input-btn">+ Learn</div>
+        <div class="learn-input-btn" id="add-manual-btn" style="font-size:10px;padding:5px 10px">+ Manual</div>
+        <div class="learn-input-btn" id="add-logic-btn" style="font-size:10px;padding:5px 10px">+ Logic</div>
+      </div>
+    </div>
+    <div id="learn-status" style="font-size:11px;color:#ffaa00;margin-bottom:6px;min-height:16px"></div>
+    <div class="diagram" id="diagram">
+      <svg class="diagram-svg" id="diagram-svg"></svg>
+      <div class="diagram-inner" id="diagram-inner"></div>
+    </div>
+  </div>
+</div>
+
+<div id="tab-screen" class="tab-content">
+  <div class="section">
+    <h2>Display</h2>
+    <div class="sw"><span>Resolution</span><select id="scr-res" style="flex:1;background:#111;color:#ccc;border:1px solid #333;padding:6px;font-size:11px;font-family:inherit;border-radius:3px"></select></div>
+    <div class="sw" style="margin-top:8px"><span>Monitor</span><select id="scr-disp" style="flex:1;background:#111;color:#ccc;border:1px solid #333;padding:6px;font-size:11px;font-family:inherit;border-radius:3px"></select></div>
+    <div style="margin-top:10px;display:flex;gap:8px">
+      <div class="btn" id="scr-fs-btn">Fullscreen</div>
+      <div class="action-btn" id="scr-apply-btn">Apply</div>
+    </div>
+  </div>
+</div>
+
+<div class="status" id="status">connecting...</div>
+
+<script>
+let ws,cfg={};
+let connectingFrom=null; // {type:'input',key:'...'} or {type:'output',key:'...'}
+let learnMode=false;
+
+function connect(){
+  ws=new WebSocket('ws://'+location.host+'/ws');
+  ws.onopen=()=>document.getElementById('status').textContent='connected';
+  ws.onclose=()=>{document.getElementById('status').textContent='disconnected';setTimeout(connect,2000)};
+  ws.onmessage=e=>{
+    const d=JSON.parse(e.data);
+    if(d.type==='config'){cfg=d.config;if(cfg.diagram_positions)diagramPositions=cfg.diagram_positions;buildUI();buildDiagram()}
+    else if(d.type==='trigger_fire')flashBtn(d.name);
+    else if(d.type==='param')updateParam(d.name,d.value);
+    else if(d.type==='midi_activity'){flashMidi();flashInput(d.key)}
+    else if(d.type==='midi_learn_waiting'){
+      learnMode=true;
+      document.getElementById('learn-input-btn').classList.add('waiting');
+      const s=document.getElementById('learn-status');
+      const devInfo=d.device!=null?' (Dev '+d.device+')':' (all)';
+      s.textContent=d.output?'Press MIDI key'+devInfo+' to map to '+d.output:'Press MIDI key'+devInfo+' to learn input...';
+    }
+    else if(d.type==='midi_learned'){
+      learnMode=false;connectingFrom=null;
+      document.getElementById('learn-input-btn').classList.remove('waiting');
+      document.getElementById('learn-status').textContent='Learned: '+shortKey(d.key);
+      setTimeout(()=>document.getElementById('learn-status').textContent='',3000);
+    }
+    else if(d.type==='midi_learn_cancelled'){learnMode=false;document.getElementById('learn-input-btn').classList.remove('waiting');document.getElementById('learn-status').textContent=''}
+    else if(d.type==='scene'){cfg.scene=d.name;document.querySelectorAll('[data-scene]').forEach(b=>b.classList.toggle('on',b.dataset.scene===d.name))}
+    else if(d.type==='saved'){document.getElementById('status').textContent='saved';setTimeout(()=>document.getElementById('status').textContent='connected',2000)}
+  };
+}
+function send(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))}
+function shortKey(k){return k.replace(new RegExp('^dev:\\\\d+:'),'').replace(new RegExp('ch(\\\\d+)'),(m,n)=>'ch'+(parseInt(n)+1))}
+function flashBtn(n){const e=document.getElementById('trig-'+n);if(e){e.classList.add('fire');setTimeout(()=>e.classList.remove('fire'),200)}}
+function flashMidi(){
+  for(const id of['midi-light','midi-light2']){const e=document.getElementById(id);if(e){e.classList.add('active');setTimeout(()=>e.classList.remove('active'),150)}}
+}
+function flashInput(key){
+  const el=document.querySelector('[data-input="'+key+'"]');
+  if(el){el.classList.add('flash-green');setTimeout(()=>el.classList.remove('flash-green'),200)}
+}
+function updateParam(n,v){const e=document.getElementById('par-'+n),vl=document.getElementById('parv-'+n);if(e)e.value=v*100;if(vl)vl.textContent=Math.round(v*100)}
+
+// ---- Tab switching ----
+document.querySelectorAll('.tab-btn').forEach(btn=>{
+  btn.addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(c=>c.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-'+btn.dataset.tab).classList.add('active');
+    if(btn.dataset.tab==='midi')setTimeout(()=>{autoLayout();buildDiagram()},50);
+  });
+});
+
+// ---- Control tab ----
+function buildDeviceList(){
+  const devices=cfg.midi_devices||[];
+  const ports=cfg.midi_ports||[];
+  const usedPorts=devices.map(d=>d.port);
+  let h='';
+  if(devices.length===0)h='<span style="font-size:11px;color:#333">No devices</span>';
+  for(const d of devices){
+    h+='<div class="dev-item"><span class="dev-badge">Dev '+d.index+'</span><span>'+d.port+'</span><span class="del" data-dri="'+d.index+'">x</span></div>';
+  }
+  document.getElementById('midi-devices').innerHTML=h;
+  document.querySelectorAll('[data-dri]').forEach(el=>{el.addEventListener('pointerdown',e=>{e.preventDefault();send({cmd:'midi_remove_device',index:parseInt(el.dataset.dri)})})});
+  const sel=document.getElementById('midi-port-sel');
+  sel.innerHTML='<option value="">-- select port --</option>';
+  for(const p of ports){
+    if(!usedPorts.includes(p))sel.innerHTML+='<option value="'+p+'">'+p+'</option>';
+  }
+}
+
+function buildUI(){
+  let h='';
+  for(const s of (cfg.scenes||['clouds'])){
+    h+='<div class="btn'+(cfg.scene===s?' on':'')+'" data-scene="'+s+'">'+s+'</div>';
+  }
+  document.getElementById('scenes').innerHTML=h;
+  document.querySelectorAll('[data-scene]').forEach(el=>{el.addEventListener('pointerdown',e=>{
+    e.preventDefault();send({cmd:'set_scene',name:el.dataset.scene});
+    document.querySelectorAll('[data-scene]').forEach(b=>b.classList.remove('on'));el.classList.add('on');cfg.scene=el.dataset.scene;
+  })});
+  h='';
+  for(const[k,v]of Object.entries(cfg.triggers||{}))h+='<div class="btn" id="trig-'+k+'" data-t="'+k+'">'+v.label+'</div>';
+  document.getElementById('triggers').innerHTML=h;
+  document.querySelectorAll('[data-t]').forEach(el=>{el.addEventListener('pointerdown',e=>{e.preventDefault();send({cmd:'fire_trigger',name:el.dataset.t});el.classList.add('fire');setTimeout(()=>el.classList.remove('fire'),200)})});
+  h='';
+  for(const[k,v]of Object.entries(cfg.params||{}))h+='<div class="sw"><span>'+v.label+'</span><input type="range" id="par-'+k+'" min="0" max="100" value="'+Math.round(v.value*100)+'" data-p="'+k+'"><span class="vl" id="parv-'+k+'">'+Math.round(v.value*100)+'</span></div>';
+  document.getElementById('params').innerHTML=h;
+  document.querySelectorAll('[data-p]').forEach(el=>{el.addEventListener('input',()=>{document.getElementById('parv-'+el.dataset.p).textContent=el.value;send({cmd:'set_param',name:el.dataset.p,value:el.value/100})})});
+  buildDeviceList();
+  buildScreenTab();
+}
+
+function buildScreenTab(){
+  const d=cfg.display||{};
+  const modes=d.modes||[[1280,720]];
+  const curW=d.width||1280, curH=d.height||720;
+  const numDisp=d.num_displays||1;
+  const curDisp=d.display_index||0;
+  const fs=d.fullscreen||false;
+
+  const resSel=document.getElementById('scr-res');
+  resSel.innerHTML='';
+  for(const m of modes){
+    const opt=document.createElement('option');
+    opt.value=m[0]+'x'+m[1]; opt.textContent=m[0]+' x '+m[1];
+    if(m[0]===curW&&m[1]===curH)opt.selected=true;
+    resSel.appendChild(opt);
+  }
+
+  const dispSel=document.getElementById('scr-disp');
+  dispSel.innerHTML='';
+  for(let i=0;i<numDisp;i++){
+    const opt=document.createElement('option');
+    opt.value=i; opt.textContent='Monitor '+(i+1);
+    if(i===curDisp)opt.selected=true;
+    dispSel.appendChild(opt);
+  }
+
+  const fsBtn=document.getElementById('scr-fs-btn');
+  fsBtn.classList.toggle('on',fs);
+  fsBtn.onclick=e=>{e.preventDefault();fsBtn.classList.toggle('on');};
+
+  document.getElementById('scr-apply-btn').onclick=e=>{
+    e.preventDefault();
+    const rv=resSel.value.split('x');
+    send({cmd:'set_display',
+      width:parseInt(rv[0]),height:parseInt(rv[1]),
+      fullscreen:fsBtn.classList.contains('on'),
+      display:parseInt(dispSel.value)});
+  };
+}
+
+function clockDivLabel(dv){
+  if(dv===96)return '1/4';
+  if(dv===48)return '1/2';
+  if(dv===24)return '1x';
+  if(dv===12)return '2x';
+  if(dv===6)return '4x';
+  if(dv===3)return '8x';
+  return dv+'t';
+}
+
+// ---- MIDI tab: Block Diagram ----
+function getAllOutputs(){
+  const outs=[];
+  for(const[k,v]of Object.entries(cfg.triggers||{}))outs.push({key:'trigger:'+k,label:v.label,type:'trigger'});
+  for(const[k,v]of Object.entries(cfg.params||{}))outs.push({key:'param:'+k,label:v.label,type:'param'});
+  return outs;
+}
+
+function getRoutesForOutput(outKey){
+  return (cfg.midi_routes||[]).filter(r=>r.output===outKey);
+}
+
+function getOutputLabel(outKey){
+  if(!outKey)return '?';
+  const parts=outKey.split(':');
+  if(parts[0]==='trigger'&&cfg.triggers&&cfg.triggers[parts[1]])return cfg.triggers[parts[1]].label;
+  if(parts[0]==='param'&&cfg.params&&cfg.params[parts[1]])return cfg.params[parts[1]].label;
+  if(parts[0]==='logic')return 'Logic '+parts[1]+':'+parts[2];
+  return outKey;
+}
+
+// --- Diagram positions (client-side, saved via save_positions) ---
+let diagramPositions={}; // key -> {x,y}
+const BLOCK_H=26, BLOCK_GAP=6, COL_PAD=10;
+
+function posKey(type,id){ return type+':'+id; }
+
+function getPos(key){return diagramPositions[key]||null;}
+function setPos(key,x,y){diagramPositions[key]={x,y};}
+
+function autoLayout(){
+  const diagram=document.getElementById('diagram');
+  if(!diagram)return;
+  const W=diagram.clientWidth/dZoom, H=diagram.clientHeight/dZoom;
+  if(W<100)return; // tab not visible yet
+  const inputs=cfg.midi_inputs||[];
+  const outputs=getAllOutputs();
+  const logicNodes=cfg.logic_nodes||[];
+
+  // Inputs on left
+  inputs.forEach((inp,i)=>{
+    const k=posKey('input',inp);
+    if(!getPos(k)) setPos(k, COL_PAD, COL_PAD + i*(BLOCK_H+BLOCK_GAP));
+  });
+  // Outputs on right
+  outputs.forEach((out,i)=>{
+    const k=posKey('output',out.key);
+    const p=getPos(k);
+    if(!p||p.x<0) setPos(k, W - 140, COL_PAD + i*(BLOCK_H+BLOCK_GAP));
+  });
+  // Logic in middle
+  logicNodes.forEach((ln,i)=>{
+    const k=posKey('logic',ln.id);
+    const p=getPos(k);
+    if(!p||p.x<0) setPos(k, Math.floor(W/2)-40, COL_PAD + i*(BLOCK_H+BLOCK_GAP+8));
+  });
+}
+
+function buildDiagram(){
+  const inputs=cfg.midi_inputs||[];
+  const routes=cfg.midi_routes||[];
+  const outputs=getAllOutputs();
+  const logicNodes=cfg.logic_nodes||[];
+  const diagram=document.getElementById('diagram');
+  const inner=document.getElementById('diagram-inner');
+  if(!diagram||!inner)return;
+
+  // Keep only SVG, remove old blocks
+  inner.querySelectorAll('.block,.logic-block').forEach(el=>el.remove());
+  applyDiagramTransform();
+
+  autoLayout();
+
+  // Create input blocks
+  const aliases=cfg.input_aliases||{};
+  const clockSettings=cfg.clock_settings||{};
+  for(const inp of inputs){
+    const k=posKey('input',inp);
+    const p=getPos(k)||{x:0,y:0};
+    const alias=aliases[inp];
+    const devMatch=inp.match(new RegExp('^dev:(\\\\d+):'));
+    const devBadge=devMatch?'<span class="dev-badge">'+devMatch[1]+'</span>':'';
+    const isClock=inp.endsWith(':clock');
+    let label;
+    if(isClock){
+      const cs=clockSettings[inp]||{};
+      const dv=cs.div||24;
+      const dvLabel=clockDivLabel(dv);
+      label=alias
+        ?'<span class="input-label"><span class="input-alias">'+alias+'</span><span class="input-key">'+devBadge+'CLK '+dvLabel+'</span></span>'
+        :'<span class="input-label"><span class="input-alias">CLK '+dvLabel+'</span><span class="input-key">'+devBadge+'clock</span></span>';
+    } else {
+      label=alias?'<span class="input-label"><span class="input-alias">'+alias+'</span><span class="input-key">'+devBadge+shortKey(inp)+'</span></span>':devBadge+shortKey(inp);
+    }
+    const el=document.createElement('div');
+    el.className='block input-block'+(isClock?' clock-block':'');
+    el.dataset.input=inp;
+    el.innerHTML=label+'<span class="del" data-input-del="'+inp+'">x</span>';
+    el.style.left=p.x+'px';el.style.top=p.y+'px';
+    inner.appendChild(el);
+  }
+
+  // Create logic blocks
+  for(const ln of logicNodes){
+    const k=posKey('logic',ln.id);
+    const p=getPos(k)||{x:0,y:0};
+    const inA=routes.find(r=>r.output==='logic:'+ln.id+':0');
+    const inB=routes.find(r=>r.output==='logic:'+ln.id+':1');
+    const outs=ln.outputs||[];
+    const el=document.createElement('div');
+    el.className='logic-block';
+    el.dataset.logicId=ln.id;
+    let outsHtml='';
+    for(let oi=0;oi<outs.length;oi++){
+      outsHtml+='<div class="logic-out-port connected" data-logic-out="'+ln.id+'" data-logic-out-idx="'+oi+'">'+getOutputLabel(outs[oi].target)+'</div>';
+    }
+    outsHtml+='<div class="logic-out-port add-out" data-logic-out="'+ln.id+'" data-logic-out-idx="-1">+</div>';
+    el.innerHTML='<div class="logic-ports">'
+      +'<div class="logic-port'+(inA?' connected':'')+'" data-logic-in="'+ln.id+':0">A</div>'
+      +'<div class="logic-port'+(inB?' connected':'')+'" data-logic-in="'+ln.id+':1">B</div>'
+      +'</div>'
+      +'<div class="logic-body"><span class="logic-type">'+ln.type+'</span><span class="logic-window">'+ln.window+'ms</span></div>'
+      +outsHtml
+      +'<span class="del" data-logic-del="'+ln.id+'">x</span>';
+    el.style.left=p.x+'px';el.style.top=p.y+'px';
+    inner.appendChild(el);
+  }
+
+  // Create output blocks
+  const routedOutputs=new Set(routes.map(r=>r.output));
+  const logicOutputs=new Set();
+  for(const ln of logicNodes)for(const o of(ln.outputs||[]))logicOutputs.add(o.target);
+  for(const out of outputs){
+    const k=posKey('output',out.key);
+    const p=getPos(k)||{x:0,y:0};
+    const hasRoute=routedOutputs.has(out.key)||logicOutputs.has(out.key);
+    const el=document.createElement('div');
+    el.className='block output-block'+(hasRoute?' has-route':'');
+    el.dataset.output=out.key;
+    el.textContent=out.label;
+    el.style.left=p.x+'px';el.style.top=p.y+'px';
+    inner.appendChild(el);
+  }
+
+  // Wire up events
+  wireEvents(inputs, logicNodes);
+
+  setTimeout(drawRoutes,10);
+}
+
+function wireEvents(inputs, logicNodes){
+  // Delete buttons
+  document.querySelectorAll('[data-input-del]').forEach(el=>{
+    el.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();send({cmd:'midi_input_delete',key:el.dataset.inputDel})});
+  });
+  document.querySelectorAll('[data-logic-del]').forEach(el=>{
+    el.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();send({cmd:'logic_delete',id:parseInt(el.dataset.logicDel)})});
+  });
+
+  // Drag support for all blocks
+  initDrag();
+
+  // Click input block -> start connection (only on pointerup if not dragged)
+  document.querySelectorAll('.input-block').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el._wasDragged)return;
+      if(e.target.classList.contains('del'))return;
+      if(connectingFrom&&connectingFrom.type==='input'&&connectingFrom.key===el.dataset.input){
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='output'||connectingFrom&&connectingFrom.type==='logic-in'){
+        send({cmd:'route_create',input:el.dataset.input,output:connectingFrom.key});
+        connectingFrom=null;clearSelection();return;
+      }
+      connectingFrom={type:'input',key:el.dataset.input};
+      clearSelection();el.classList.add('selected');
+    });
+    el.addEventListener('dblclick',e=>{
+      e.preventDefault();e.stopPropagation();
+      connectingFrom=null;clearSelection();
+      const key=el.dataset.input;
+      if(key.endsWith(':clock'))openClockPopup(key);
+      else openMidiInputPopup(key);
+    });
+  });
+
+  // Click logic node input port (use click so drag can work)
+  document.querySelectorAll('[data-logic-in]').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el.closest('.logic-block')._wasDragged)return;
+      const logicTarget='logic:'+el.dataset.logicIn;
+      if(connectingFrom&&connectingFrom.type==='input'){
+        send({cmd:'route_create',input:connectingFrom.key,output:logicTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='logic-out'){
+        send({cmd:'logic_add_output',id:connectingFrom.lid,target:logicTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      connectingFrom={type:'logic-in',key:logicTarget};
+      clearSelection();el.style.color='#ffaa00';
+    });
+  });
+
+  // Click logic node body (use click so drag can work)
+  document.querySelectorAll('.logic-body').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el.closest('.logic-block')._wasDragged)return;
+      const lid=parseInt(el.parentElement.dataset.logicId);
+      const node=(cfg.logic_nodes||[]).find(n=>n.id===lid);
+      if(node)openLogicPopup(node);
+    });
+  });
+
+  // Click logic output port (use click so drag can work)
+  document.querySelectorAll('[data-logic-out]').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el.closest('.logic-block')._wasDragged)return;
+      const lid=parseInt(el.dataset.logicOut);
+      const oidx=parseInt(el.dataset.logicOutIdx);
+      if(oidx>=0){
+        // Existing output — open condition popup for this specific output
+        const node=(cfg.logic_nodes||[]).find(n=>n.id===lid);
+        if(node&&node.outputs&&node.outputs[oidx])openLogicCondPopup(node,oidx);
+        return;
+      }
+      // "+" button — start connecting
+      if(connectingFrom&&connectingFrom.type==='logic-out'&&connectingFrom.lid===lid){
+        connectingFrom=null;clearSelection();return;
+      }
+      connectingFrom={type:'logic-out',lid:lid};
+      clearSelection();el.style.color='#ffaa00';
+    });
+  });
+
+  // Click output block
+  document.querySelectorAll('.output-block').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el._wasDragged)return;
+      if(connectingFrom&&connectingFrom.type==='output'&&connectingFrom.key===el.dataset.output){
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='input'){
+        send({cmd:'route_create',input:connectingFrom.key,output:el.dataset.output});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='logic-out'){
+        send({cmd:'logic_add_output',id:connectingFrom.lid,target:el.dataset.output});
+        connectingFrom=null;clearSelection();return;
+      }
+      const hasRoutes=getRoutesForOutput(el.dataset.output).length>0;
+      if(!hasRoutes&&(cfg.midi_inputs||[]).length===0){
+        send({cmd:'midi_learn',output:el.dataset.output});
+        return;
+      }
+      connectingFrom={type:'output',key:el.dataset.output};
+      clearSelection();el.classList.add('selected');
+    });
+  });
+}
+
+// --- Drag engine ---
+let dragEl=null, dragStartX=0, dragStartY=0, dragOrigX=0, dragOrigY=0, dragMoved=false, dragTarget=null;
+const DRAG_THRESHOLD=4;
+
+function initDrag(){
+  const inner=document.getElementById('diagram-inner');
+  inner.querySelectorAll('.block,.logic-block').forEach(el=>{
+    el._wasDragged=false;
+    el.addEventListener('pointerdown',onDragStart);
+  });
+}
+
+function onDragStart(e){
+  if(e.target.classList.contains('del'))return;
+  const el=e.currentTarget;
+  dragEl=el; dragMoved=false; dragTarget=e.target;
+  dragStartX=e.clientX; dragStartY=e.clientY;
+  dragOrigX=parseInt(el.style.left)||0; dragOrigY=parseInt(el.style.top)||0;
+  el.setPointerCapture(e.pointerId);
+  el.addEventListener('pointermove',onDragMove);
+  el.addEventListener('pointerup',onDragEnd);
+  el.addEventListener('pointercancel',onDragEnd);
+  e.preventDefault();
+}
+
+function onDragMove(e){
+  if(!dragEl)return;
+  const dx=e.clientX-dragStartX, dy=e.clientY-dragStartY;
+  if(!dragMoved && Math.abs(dx)<DRAG_THRESHOLD && Math.abs(dy)<DRAG_THRESHOLD)return;
+  dragMoved=true;
+  dragEl.classList.add('dragging');
+  const nx=Math.max(0,dragOrigX+dx/dZoom);
+  const ny=Math.max(0,dragOrigY+dy/dZoom);
+  dragEl.style.left=Math.round(nx)+'px';
+  dragEl.style.top=Math.round(ny)+'px';
+  drawRoutes();
+}
+
+function onDragEnd(e){
+  if(!dragEl)return;
+  const el=dragEl;
+  const target=dragTarget;
+  el.removeEventListener('pointermove',onDragMove);
+  el.removeEventListener('pointerup',onDragEnd);
+  el.removeEventListener('pointercancel',onDragEnd);
+  el.classList.remove('dragging');
+  if(dragMoved){
+    el._wasDragged=true;
+    setTimeout(()=>{el._wasDragged=false},0);
+    // Save position
+    const x=parseInt(el.style.left)||0, y=parseInt(el.style.top)||0;
+    let key=null;
+    if(el.dataset.input) key=posKey('input',el.dataset.input);
+    else if(el.dataset.logicId) key=posKey('logic',el.dataset.logicId);
+    else if(el.dataset.output) key=posKey('output',el.dataset.output);
+    if(key){setPos(key,x,y);savePositions();}
+    drawRoutes();
+  } else {
+    // No drag — fire synthetic click on original target
+    setTimeout(()=>target.dispatchEvent(new MouseEvent('click',{bubbles:true})),0);
+  }
+  dragEl=null; dragTarget=null;
+}
+
+function savePositions(){
+  send({cmd:'save_positions',positions:diagramPositions});
+}
+
+// --- Zoom & Pan ---
+let dZoom=1, dPanX=0, dPanY=0;
+let isPanning=false, panStartX=0, panStartY=0, panOrigX=0, panOrigY=0;
+
+function applyDiagramTransform(){
+  const inner=document.getElementById('diagram-inner');
+  if(inner)inner.style.transform='translate('+dPanX+'px,'+dPanY+'px) scale('+dZoom+')';
+}
+
+(function initZoomPan(){
+  const diagram=document.getElementById('diagram');
+  if(!diagram)return;
+  diagram.addEventListener('wheel',e=>{
+    e.preventDefault();
+    const rect=diagram.getBoundingClientRect();
+    const mx=e.clientX-rect.left, my=e.clientY-rect.top;
+    const oldZ=dZoom;
+    const factor=e.deltaY<0?1.1:1/1.1;
+    dZoom=Math.min(3,Math.max(0.2,dZoom*factor));
+    // Zoom centered on mouse
+    dPanX=mx-(mx-dPanX)*(dZoom/oldZ);
+    dPanY=my-(my-dPanY)*(dZoom/oldZ);
+    applyDiagramTransform();
+    drawRoutes();
+  },{passive:false});
+  diagram.addEventListener('pointerdown',e=>{
+    // Pan on middle-click or on empty area
+    const isEmptyArea=e.target===diagram||e.target.id==='diagram-inner'||e.target.tagName==='svg';
+    if(e.button===1||(e.button===0&&isEmptyArea)){
+      if(connectingFrom){connectingFrom=null;clearSelection();return}
+      isPanning=true;panStartX=e.clientX;panStartY=e.clientY;panOrigX=dPanX;panOrigY=dPanY;
+      diagram.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    }
+  });
+  diagram.addEventListener('pointermove',e=>{
+    if(!isPanning)return;
+    dPanX=panOrigX+(e.clientX-panStartX);
+    dPanY=panOrigY+(e.clientY-panStartY);
+    applyDiagramTransform();drawRoutes();
+  });
+  diagram.addEventListener('pointerup',e=>{if(isPanning){isPanning=false;diagram.releasePointerCapture(e.pointerId)}});
+  diagram.addEventListener('pointercancel',e=>{if(isPanning){isPanning=false}});
+})();
+
+function clearSelection(){
+  document.querySelectorAll('.block.selected,.logic-block.selected').forEach(b=>b.classList.remove('selected'));
+  document.querySelectorAll('.logic-port,.logic-out-port').forEach(p=>p.style.color='');
+}
+
+let lineClickTimer=null;
+function drawLine(svg,R,fromEl,toEl,color,onClick,onDblClick,dash){
+  const fr=fromEl.getBoundingClientRect();
+  const tr=toEl.getBoundingClientRect();
+  const x1=fr.right-R.left, y1=fr.top+fr.height/2-R.top;
+  const x2=tr.left-R.left, y2=tr.top+tr.height/2-R.top;
+  const dx=Math.abs(x2-x1)*0.45;
+  const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+  path.setAttribute('d','M'+x1+','+y1+' C'+(x1+dx)+','+y1+' '+(x2-dx)+','+y2+' '+x2+','+y2);
+  path.setAttribute('fill','none');path.setAttribute('stroke',color);path.setAttribute('stroke-width','2');
+  if(dash)path.setAttribute('stroke-dasharray',dash);
+  path.style.pointerEvents='stroke';path.style.cursor='pointer';
+  if(onClick||onDblClick){
+    path.addEventListener('pointerdown',e=>{
+      e.preventDefault();e.stopPropagation();
+      if(lineClickTimer){clearTimeout(lineClickTimer);lineClickTimer=null;if(onDblClick)onDblClick();return}
+      lineClickTimer=setTimeout(()=>{lineClickTimer=null;if(onClick)onClick()},250);
+    });
+  }
+  svg.appendChild(path);
+  return{x1,y1,x2,y2};
+}
+
+function drawLabel(svg,pts,text,color,onClick){
+  const mx=(pts.x1+pts.x2)/2, my=(pts.y1+pts.y2)/2;
+  const txt=document.createElementNS('http://www.w3.org/2000/svg','text');
+  txt.setAttribute('x',mx);txt.setAttribute('y',my-6);txt.setAttribute('text-anchor','middle');
+  txt.setAttribute('fill',color);txt.setAttribute('font-size','10');txt.setAttribute('font-family','Courier New,monospace');
+  txt.textContent=text;txt.style.pointerEvents='auto';txt.style.cursor='pointer';
+  if(onClick)txt.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();onClick()});
+  svg.appendChild(txt);
+}
+
+function fitDiagramHeight(){
+  const diagram=document.getElementById('diagram');
+  const inner=document.getElementById('diagram-inner');
+  if(!diagram||!inner)return;
+  let maxY=300;
+  inner.querySelectorAll('.block,.logic-block').forEach(el=>{
+    const b=(parseInt(el.style.top)||0)+el.offsetHeight+10;
+    if(b>maxY)maxY=b;
+  });
+  const scaled=Math.max(300,maxY*dZoom+20);
+  diagram.style.minHeight=scaled+'px';
+}
+
+function drawRoutes(){
+  const svg=document.getElementById('diagram-svg');
+  const diagram=document.getElementById('diagram');
+  if(!svg||!diagram)return;
+  fitDiagramHeight();
+  const R=diagram.getBoundingClientRect();
+  svg.setAttribute('viewBox','0 0 '+R.width+' '+R.height);
+  svg.innerHTML='';
+
+  const routes=cfg.midi_routes||[];
+  const logicNodes=cfg.logic_nodes||[];
+
+  for(const route of routes){
+    const inEl=document.querySelector('[data-input="'+route.input+'"]');
+    if(!inEl)continue;
+    const cond=route.condition||{};
+    const cmode=cond.mode||'always';
+    const rmode=route.mode||'trigger';
+    const color=rmode==='gate'?'#44cc88':rmode==='value'?'#cc8844':cmode==='always'?'#555':cmode==='prob'?'#aa66ff':'#66aaff';
+    const dash=rmode==='gate'?'6,3':rmode==='value'?'2,3':'';
+    const rid=route.id;
+    const onDbl=()=>openCondPopup(route);
+
+    let toEl;
+    if(route.output.startsWith('logic:')){
+      toEl=document.querySelector('[data-logic-in="'+route.output.substring(6)+'"]');
+    } else {
+      toEl=document.querySelector('[data-output="'+route.output+'"]');
+    }
+    if(!toEl)continue;
+    const pts=drawLine(svg,R,inEl,toEl,color,null,onDbl,dash);
+
+    // Mode + condition label
+    let label='';
+    const mp=rmode==='gate'?'G ':rmode==='value'?'V ':'';
+    if(cmode==='prob')label=mp+Math.round((cond.prob||0.5)*100)+'%';
+    else if(cmode==='every')label=mp+(cond.every_pos||1)+'/'+(cond.every_total||4);
+    else if(mp)label=mp.trim();
+    if(label)drawLabel(svg,pts,label,color,onDbl);
+  }
+
+  // Logic node outputs -> targets (trigger/param or another logic input)
+  for(const ln of logicNodes){
+    const outs=ln.outputs||[];
+    for(let oi=0;oi<outs.length;oi++){
+      const outEntry=outs[oi];
+      if(!outEntry.target)continue;
+      const outPortEl=document.querySelector('[data-logic-out="'+ln.id+'"][data-logic-out-idx="'+oi+'"]');
+      if(!outPortEl)continue;
+      let targetEl;
+      if(outEntry.target.startsWith('logic:')){
+        targetEl=document.querySelector('[data-logic-in="'+outEntry.target.substring(6)+'"]');
+      } else {
+        targetEl=document.querySelector('[data-output="'+outEntry.target+'"]');
+      }
+      if(!targetEl)continue;
+      const oc=outEntry.condition||{};
+      const om=oc.mode||'always';
+      const lnColor=om==='always'?'#ff8800':om==='prob'?'#aa66ff':'#66aaff';
+      const oiCopy=oi;
+      const onDbl=()=>openLogicCondPopup(ln,oiCopy);
+      const pts=drawLine(svg,R,outPortEl,targetEl,lnColor,null,onDbl);
+      let lbl='';
+      if(om==='prob')lbl=Math.round((oc.prob||0.5)*100)+'%';
+      else if(om==='every')lbl=(oc.every_pos||1)+'/'+(oc.every_total||4);
+      if(lbl)drawLabel(svg,pts,lbl,lnColor,onDbl);
+    }
+  }
+}
+
+// ---- Route condition popup ----
+function openCondPopup(route){
+  closePopup();
+  const cond=route.condition||{};
+  const cmode=cond.mode||'always';
+  const rmode=route.mode||'trigger';
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  popup.innerHTML=`
+    <h3>Route Settings</h3>
+    <div class="cond-row"><label>Signal</label><select id="cp-rmode">
+      <option value="trigger"${rmode==='trigger'?' selected':''}>Trigger</option>
+      <option value="gate"${rmode==='gate'?' selected':''}>Gate</option>
+      <option value="value"${rmode==='value'?' selected':''}>Value</option>
+    </select></div>
+    <div class="cond-row"><label>Cond</label><select id="cp-mode">
+      <option value="always"${cmode==='always'?' selected':''}>Always</option>
+      <option value="prob"${cmode==='prob'?' selected':''}>Probability</option>
+      <option value="every"${cmode==='every'?' selected':''}>Every N</option>
+    </select></div>
+    <div class="cond-row" id="cp-prob-row" style="display:${cmode==='prob'?'flex':'none'}">
+      <label>Prob</label><input id="cp-prob" type="number" min="1" max="100" value="${Math.round((cond.prob||0.5)*100)}" style="width:60px"><span style="font-size:11px;color:#666">%</span>
+    </div>
+    <div class="cond-row" id="cp-every-row" style="display:${cmode==='every'?'flex':'none'}">
+      <label>Fire on</label><input id="cp-epos" type="number" min="1" max="99" value="${cond.every_pos||1}" style="width:40px">
+      <span style="font-size:11px;color:#666">of</span><input id="cp-etot" type="number" min="2" max="99" value="${cond.every_total||4}" style="width:40px">
+    </div>
+    <div class="cond-btns">
+      <div id="cp-ok">OK</div>
+      <div class="del-btn" id="cp-del">Delete Route</div>
+    </div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('cp-mode').addEventListener('change',()=>{
+    const m=document.getElementById('cp-mode').value;
+    document.getElementById('cp-prob-row').style.display=m==='prob'?'flex':'none';
+    document.getElementById('cp-every-row').style.display=m==='every'?'flex':'none';
+  });
+  document.getElementById('cp-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    const m=document.getElementById('cp-mode').value;
+    send({cmd:'route_set_condition',id:route.id,mode:m,
+      route_mode:document.getElementById('cp-rmode').value,
+      prob:parseInt(document.getElementById('cp-prob').value||50)/100,
+      every_pos:parseInt(document.getElementById('cp-epos').value||1),
+      every_total:parseInt(document.getElementById('cp-etot').value||4)});
+    closePopup();
+  });
+  document.getElementById('cp-del').addEventListener('pointerdown',e=>{
+    e.preventDefault();send({cmd:'route_delete',id:route.id});closePopup();
+  });
+}
+
+// ---- Logic output condition popup ----
+function openLogicCondPopup(node,outIdx){
+  closePopup();
+  const outEntry=(node.outputs||[])[outIdx];
+  if(!outEntry)return;
+  const cond=outEntry.condition||{};
+  const mode=cond.mode||'always';
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  popup.innerHTML=`
+    <h3>Output: ${getOutputLabel(outEntry.target)}</h3>
+    <div class="cond-row"><label>Mode</label><select id="cp-mode">
+      <option value="always"${mode==='always'?' selected':''}>Always</option>
+      <option value="prob"${mode==='prob'?' selected':''}>Probability</option>
+      <option value="every"${mode==='every'?' selected':''}>Every N</option>
+    </select></div>
+    <div class="cond-row" id="cp-prob-row" style="display:${mode==='prob'?'flex':'none'}">
+      <label>Prob</label><input id="cp-prob" type="number" min="1" max="100" value="${Math.round((cond.prob||0.5)*100)}" style="width:60px"><span style="font-size:11px;color:#666">%</span>
+    </div>
+    <div class="cond-row" id="cp-every-row" style="display:${mode==='every'?'flex':'none'}">
+      <label>Fire on</label><input id="cp-epos" type="number" min="1" max="99" value="${cond.every_pos||1}" style="width:40px">
+      <span style="font-size:11px;color:#666">of</span><input id="cp-etot" type="number" min="2" max="99" value="${cond.every_total||4}" style="width:40px">
+    </div>
+    <div class="cond-btns">
+      <div id="cp-ok">OK</div>
+      <div class="del-btn" id="cp-del">Disconnect</div>
+    </div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('cp-mode').addEventListener('change',()=>{
+    const m=document.getElementById('cp-mode').value;
+    document.getElementById('cp-prob-row').style.display=m==='prob'?'flex':'none';
+    document.getElementById('cp-every-row').style.display=m==='every'?'flex':'none';
+  });
+  document.getElementById('cp-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    const m=document.getElementById('cp-mode').value;
+    send({cmd:'logic_set_output_condition',id:node.id,target:outEntry.target,mode:m,
+      prob:parseInt(document.getElementById('cp-prob').value||50)/100,
+      every_pos:parseInt(document.getElementById('cp-epos').value||1),
+      every_total:parseInt(document.getElementById('cp-etot').value||4)});
+    closePopup();
+  });
+  document.getElementById('cp-del').addEventListener('pointerdown',e=>{
+    e.preventDefault();send({cmd:'logic_remove_output',id:node.id,target:outEntry.target});closePopup();
+  });
+}
+
+// ---- Logic node popup ----
+function openLogicPopup(node){
+  closePopup();
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  popup.innerHTML=`
+    <h3>Logic Node</h3>
+    <div class="cond-row"><label>Type</label><select id="lp-type">
+      <option value="AND"${node.type==='AND'?' selected':''}>AND</option>
+      <option value="OR"${node.type==='OR'?' selected':''}>OR</option>
+      <option value="XOR"${node.type==='XOR'?' selected':''}>XOR</option>
+    </select></div>
+    <div class="cond-row"><label>Window</label><input id="lp-window" type="number" min="10" max="5000" value="${node.window||100}" style="width:70px"><span style="font-size:11px;color:#666">ms</span></div>
+    <div class="cond-btns">
+      <div id="lp-ok">OK</div>
+      <div class="del-btn" id="lp-del">Delete</div>
+    </div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('lp-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    send({cmd:'logic_set',id:node.id,
+      type:document.getElementById('lp-type').value,
+      window:parseInt(document.getElementById('lp-window').value||100)});
+    closePopup();
+  });
+  document.getElementById('lp-del').addEventListener('pointerdown',e=>{
+    e.preventDefault();send({cmd:'logic_delete',id:node.id});closePopup();
+  });
+}
+
+function openMidiInputPopup(key){
+  closePopup();
+  const alias=(cfg.input_aliases||{})[key]||'';
+  // Parse key: dev:X:chY:note:Z or dev:X:chY:cc:Z or dev:X:chY:note:Z-W (range)
+  const m=key.match(new RegExp('^dev:(\\\\d+):ch(\\\\d+):(note|cc):(\\\\d+)(?:-(\\\\d+))?$'));
+  const dev=m?m[1]:'1', ch=m?parseInt(m[2]):'0', tp=m?m[3]:'note', numLow=m?m[4]:'36', numHigh=m?m[5]||'':'';
+  const chDisplay=parseInt(ch)+1;
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  popup.innerHTML=`
+    <h3>MIDI Input</h3>
+    <div class="cond-row"><label>Alias</label><input id="mie-alias" type="text" value="${alias}" placeholder="${tp}:${numLow}" style="width:80px"></div>
+    <div class="cond-row"><label>Device</label><input id="mie-dev" type="number" min="1" max="99" value="${dev}" style="width:50px"></div>
+    <div class="cond-row"><label>Channel</label><input id="mie-ch" type="number" min="1" max="16" value="${chDisplay}" style="width:50px"></div>
+    <div class="cond-row"><label>Type</label><select id="mie-type"><option value="note"${tp==='note'?' selected':''}>Note</option><option value="cc"${tp==='cc'?' selected':''}>CC</option></select></div>
+    <div class="cond-row"><label>From</label><input id="mie-num" type="number" min="0" max="127" value="${numLow}" style="width:50px"></div>
+    <div class="cond-row"><label>To</label><input id="mie-num2" type="number" min="0" max="127" value="${numHigh}" placeholder="empty=single" style="width:50px"></div>
+    <div class="cond-btns"><div id="mie-ok">OK</div></div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('mie-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    const nDev=document.getElementById('mie-dev').value;
+    const nCh=parseInt(document.getElementById('mie-ch').value)-1;
+    const nTp=document.getElementById('mie-type').value;
+    const nLow=document.getElementById('mie-num').value;
+    const nHigh=document.getElementById('mie-num2').value.trim();
+    const numPart=nHigh?nLow+'-'+nHigh:nLow;
+    const newKey='dev:'+nDev+':ch'+nCh+':'+nTp+':'+numPart;
+    const al=document.getElementById('mie-alias').value.trim();
+    if(newKey!==key)send({cmd:'midi_input_edit',old_key:key,new_key:newKey});
+    send({cmd:'set_input_alias',key:newKey!==key?newKey:key,alias:al});
+    closePopup();
+  });
+}
+
+function openClockPopup(key){
+  closePopup();
+  const cs=(cfg.clock_settings||{})[key]||{};
+  const curDiv=cs.div||24;
+  const alias=(cfg.input_aliases||{})[key]||'';
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  popup.innerHTML=`
+    <h3>MIDI Clock</h3>
+    <div class="cond-row"><label>Alias</label><input id="clk-alias" type="text" value="${alias}" placeholder="CLK" style="width:80px"></div>
+    <div class="cond-row"><label>Beat div</label><select id="clk-div">
+      <option value="96"${curDiv===96?' selected':''}>1/4 beat</option>
+      <option value="48"${curDiv===48?' selected':''}>1/2 beat</option>
+      <option value="24"${curDiv===24?' selected':''}>1 beat</option>
+      <option value="12"${curDiv===12?' selected':''}>2x</option>
+      <option value="6"${curDiv===6?' selected':''}>4x</option>
+      <option value="3"${curDiv===3?' selected':''}>8x</option>
+    </select></div>
+    <div class="cond-btns"><div id="clk-ok">OK</div></div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('clk-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    const dv=parseInt(document.getElementById('clk-div').value)||24;
+    const al=document.getElementById('clk-alias').value.trim();
+    send({cmd:'set_clock_div',key:key,div:dv});
+    send({cmd:'set_input_alias',key:key,alias:al});
+    closePopup();
+  });
+}
+
+function closePopup(){
+  const o=document.getElementById('popup-overlay');if(o)o.remove();
+  const p=document.getElementById('popup-box');if(p)p.remove();
+}
+
+// ---- Init ----
+document.getElementById('midi-add-btn').addEventListener('pointerdown',e=>{e.preventDefault();const sel=document.getElementById('midi-port-sel');if(sel.value)send({cmd:'midi_add_device',port:sel.value})});
+document.getElementById('save-btn').addEventListener('pointerdown',e=>{e.preventDefault();send({cmd:'save_config'})});
+document.getElementById('load-btn').addEventListener('pointerdown',e=>{e.preventDefault();send({cmd:'load_config'})});
+document.getElementById('export-btn').addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  const exp={scene:cfg.scene,
+    params:Object.fromEntries(Object.entries(cfg.params||{}).map(([k,v])=>[k,v.value])),
+    midi_routes:cfg.midi_routes||[],midi_inputs:cfg.midi_inputs||[],
+    logic_nodes:cfg.logic_nodes||[],next_route_id:cfg.next_route_id||1,next_logic_id:cfg.next_logic_id||1,
+    midi_devices:cfg.midi_devices||[],diagram_positions:diagramPositions,
+    input_aliases:cfg.input_aliases||{},clock_settings:cfg.clock_settings||{}};
+  const blob=new Blob([JSON.stringify(exp,null,2)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='midi_visual_config.json';a.click();URL.revokeObjectURL(a.href);
+});
+document.getElementById('import-btn').addEventListener('pointerdown',e=>{e.preventDefault();document.getElementById('import-file').click()});
+document.getElementById('import-file').addEventListener('change',e=>{
+  const f=e.target.files[0];if(!f)return;
+  const r=new FileReader();
+  r.onload=ev=>{try{const c=JSON.parse(ev.target.result);send({cmd:'import_config',config:c})}catch(ex){alert('Invalid JSON')}};
+  r.readAsText(f);e.target.value='';
+});
+document.getElementById('learn-input-btn').addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  if(learnMode){send({cmd:'midi_learn_cancel'});learnMode=false;e.target.classList.remove('waiting');document.getElementById('learn-status').textContent='';return}
+  // Show device picker popup
+  openLearnPopup();
+});
+function openLearnPopup(){
+  closePopup();
+  const devices=cfg.midi_devices||[];
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  let devOpts='<option value="">All devices</option>';
+  for(const d of devices)devOpts+='<option value="'+d.index+'">Dev '+d.index+' ('+d.port+')</option>';
+  popup.innerHTML=`
+    <h3>Learn MIDI Input</h3>
+    <div class="cond-row"><label>Device</label><select id="lrn-dev">${devOpts}</select></div>
+    <div class="cond-btns"><div id="lrn-go">Start Learn</div></div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('lrn-go').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    const dv=document.getElementById('lrn-dev').value;
+    send({cmd:'midi_learn',device:dv?parseInt(dv):null});
+    closePopup();
+  });
+}
+document.getElementById('add-manual-btn').addEventListener('pointerdown',e=>{
+  e.preventDefault();openManualInputPopup();
+});
+function openManualInputPopup(){
+  closePopup();
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  popup.innerHTML=`
+    <h3>Add MIDI Input</h3>
+    <div class="cond-row"><label>Device</label><input id="mi-dev" type="number" min="1" max="99" value="1" style="width:50px"></div>
+    <div class="cond-row"><label>Type</label><select id="mi-type"><option value="note">Note</option><option value="cc">CC</option><option value="clock">Clock</option></select></div>
+    <div class="cond-row" id="mi-ch-row"><label>Channel</label><input id="mi-ch" type="number" min="1" max="16" value="1" style="width:50px"></div>
+    <div class="cond-row" id="mi-num-row"><label>From</label><input id="mi-num" type="number" min="0" max="127" value="36" style="width:50px"></div>
+    <div class="cond-row" id="mi-num2-row"><label>To</label><input id="mi-num2" type="number" min="0" max="127" value="" placeholder="empty=single" style="width:50px"></div>
+    <div class="cond-row" id="mi-div-row" style="display:none"><label>Beat div</label><select id="mi-div">
+      <option value="96">1/4 beat</option><option value="48">1/2 beat</option>
+      <option value="24" selected>1 beat</option><option value="12">2x</option>
+      <option value="6">4x</option><option value="3">8x</option>
+    </select></div>
+    <div class="cond-btns"><div id="mi-ok">Add</div></div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('mi-type').addEventListener('change',()=>{
+    const isClock=document.getElementById('mi-type').value==='clock';
+    document.getElementById('mi-ch-row').style.display=isClock?'none':'flex';
+    document.getElementById('mi-num-row').style.display=isClock?'none':'flex';
+    document.getElementById('mi-num2-row').style.display=isClock?'none':'flex';
+    document.getElementById('mi-div-row').style.display=isClock?'flex':'none';
+  });
+  document.getElementById('mi-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    const dev=document.getElementById('mi-dev').value;
+    const tp=document.getElementById('mi-type').value;
+    if(tp==='clock'){
+      const key='dev:'+dev+':clock';
+      const div=parseInt(document.getElementById('mi-div').value)||24;
+      send({cmd:'midi_input_add',key:key});
+      send({cmd:'set_clock_div',key:key,div:div});
+    } else {
+      const ch=parseInt(document.getElementById('mi-ch').value)-1;
+      const numLow=document.getElementById('mi-num').value;
+      const numHigh=document.getElementById('mi-num2').value.trim();
+      const numPart=numHigh?numLow+'-'+numHigh:numLow;
+      const key='dev:'+dev+':ch'+ch+':'+tp+':'+numPart;
+      send({cmd:'midi_input_add',key:key});
+    }
+    closePopup();
+  });
+}
+document.getElementById('add-logic-btn').addEventListener('pointerdown',e=>{
+  e.preventDefault();send({cmd:'logic_create',type:'AND'});
+});
+window.addEventListener('resize',()=>{autoLayout();buildDiagram();});
+connect();
+
+// Keyboard shortcuts
+document.addEventListener('keydown',e=>{
+  if(e.repeat)return;
+  if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
+  const triggerKeys={
+    '1':'pulse','2':'flash','3':'quake',
+    '4':'tear','5':'corrupt','6':'displace',
+    '7':'noise','8':'edgepulse','9':'orbs','0':'rays'
+  };
+  if(e.key==='Tab'){
+    e.preventDefault();
+    const scenes=cfg.scenes||['clouds'];
+    const idx=(scenes.indexOf(cfg.scene||'clouds')+1)%scenes.length;
+    send({cmd:'set_scene',name:scenes[idx]});cfg.scene=scenes[idx];
+    document.querySelectorAll('[data-scene]').forEach(b=>b.classList.toggle('on',b.dataset.scene===cfg.scene));
+    return;
+  }
+  if(e.key==='Escape'){
+    if(learnMode){send({cmd:'midi_learn_cancel'});learnMode=false}
+    if(connectingFrom){connectingFrom=null;clearSelection()}
+    closePopup();return;
+  }
+  if(triggerKeys[e.key]){
+    send({cmd:'fire_trigger',name:triggerKeys[e.key]});
+    flashBtn(triggerKeys[e.key]);
+  }
+});
+</script>
+</body>
+</html>
