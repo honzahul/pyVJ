@@ -1,6 +1,6 @@
 """Default configuration, scene definitions, and display settings."""
 
-SCENES = ["clouds", "city", "forest"]
+SCENES = ["clouds", "city", "forest", "planet"]
 
 DEFAULT_CONFIG = {
     "scene": "clouds",
@@ -14,6 +14,7 @@ DEFAULT_CONFIG = {
         "edgeglow":  {"value": 0.0, "min": 0.0, "max": 1.0, "label": "Edge Glow"},
         "edgespeed": {"value": 0.4, "min": 0.0, "max": 1.0, "label": "Edge Speed"},
         "orbspeed":  {"value": 0.4, "min": 0.0, "max": 1.0, "label": "Orb Speed"},
+        "morph":     {"value": 0.0, "min": 0.0, "max": 1.0, "label": "Morph"},
         "quality":   {"value": 0.5, "min": 0.25, "max": 1.0, "label": "Quality"},
     },
     "triggers": {

@@ -71,6 +71,7 @@ class RenderEngine:
             "clouds": _load_shader("clouds"),
             "city": _load_shader("city"),
             "forest": _load_shader("forest"),
+            "planet": _load_shader("planet"),
         }
         progs = {}
         vaos = {}
@@ -218,6 +219,7 @@ void main(){
             su('orbs', config["triggers"]["orbs"]["value"])
             su('orbspeed', p["orbspeed"]["value"])
             su('rays', config["triggers"]["rays"]["value"])
+            su('morph', p["morph"]["value"])
 
             fbo.use()
             ctx.viewport = (0, 0, rw, rh)
