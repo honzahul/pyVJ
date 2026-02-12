@@ -60,8 +60,15 @@ DEFAULT_CONFIG = {
     "toggles": {
         "slow":     {"label": "◷ Slow",      "value": False},
     },
-    "midi_map": {},
-    "midi_port": None,
+    "midi_routes": [],
+    "midi_inputs": [],
+    "next_route_id": 1,
+    "logic_nodes": [],
+    "next_logic_id": 1,
+    "midi_devices": [],
+    "diagram_positions": {},
+    "input_aliases": {},
+    "clock_settings": {},
     "midi_learn": False,
     "midi_learn_target": None,
 }
@@ -69,8 +76,116 @@ DEFAULT_CONFIG = {
 config = json.loads(json.dumps(DEFAULT_CONFIG))
 connected_ws = set()
 midi_learn_mode = False
-midi_learn_target = None
-midi_counters = {}  # runtime hit counters per midi_key
+midi_learn_target = None  # {"output": "trigger:pulse"} or None (learn input only)
+midi_learn_device = None  # None = all devices, int = specific device index
+midi_counters = {}  # runtime hit counters per route id
+midi_route_index = {}  # midi_key -> [route, ...]
+logic_fire_times = {}  # (node_id, slot) -> timestamp
+midi_clock_ticks = {}  # device_index -> tick count
+
+def rebuild_route_index():
+    global midi_route_index
+    midi_route_index = {}
+    for route in config.get("midi_routes", []):
+        key = route["input"]
+        if key not in midi_route_index:
+            midi_route_index[key] = []
+        midi_route_index[key].append(route)
+
+def fire_logic_input(node_id, slot, visited):
+    """Fire a logic node input slot and evaluate. Supports chaining with cycle prevention."""
+    if node_id in visited:
+        return
+    visited.add(node_id)
+    now = time.time()
+    logic_fire_times[(node_id, slot)] = now
+    for ln in config.get("logic_nodes", []):
+        if ln["id"] == node_id:
+            other_slot = 1 - slot
+            other_time = logic_fire_times.get((node_id, other_slot), 0)
+            window = ln.get("window", 100) / 1000.0
+            ltype = ln.get("type", "AND")
+            fire = False
+            if ltype == "OR":
+                fire = True
+            elif ltype == "AND":
+                fire = (now - other_time) <= window
+            elif ltype == "XOR":
+                fire = (now - other_time) > window
+            if fire:
+                outputs = ln.get("outputs", [])
+                # Migrate old single output
+                if not outputs and ln.get("output"):
+                    outputs = [{"target": ln["output"], "condition": ln.get("output_condition", {})}]
+                for oi, out_entry in enumerate(outputs):
+                    target = out_entry.get("target")
+                    if not target:
+                        continue
+                    oc = out_entry.get("condition", {})
+                    oc_mode = oc.get("mode", "always")
+                    should_out = True
+                    if oc_mode == "prob":
+                        should_out = random.random() < oc.get("prob", 1.0)
+                    elif oc_mode == "every":
+                        ck = ("logic_out", node_id, oi)
+                        midi_counters[ck] = midi_counters.get(ck, 0) + 1
+                        should_out = midi_counters[ck] == oc.get("every_pos", 1)
+                        if midi_counters[ck] >= oc.get("every_total", 4):
+                            midi_counters[ck] = 0
+                    if not should_out:
+                        continue
+                    lo_type, lo_target = target.split(":", 1)
+                    if lo_type == "trigger" and lo_target in config["triggers"]:
+                        config["triggers"][lo_target]["value"] = 1.0
+                        broadcast_sync({"type": "trigger_fire", "name": lo_target})
+                    elif lo_type == "toggle" and lo_target in config["toggles"]:
+                        config["toggles"][lo_target]["value"] = not config["toggles"][lo_target]["value"]
+                        broadcast_sync({"type": "toggle", "name": lo_target, "value": config["toggles"][lo_target]["value"]})
+                    elif lo_type == "logic":
+                        parts = lo_target.split(":")
+                        fire_logic_input(int(parts[0]), int(parts[1]), set(visited))
+            break
+
+def migrate_config(saved):
+    """Migrate old config format to routes-based format."""
+    # Migrate midi_port -> midi_devices
+    if "midi_port" in saved and "midi_devices" not in saved:
+        port = saved.pop("midi_port")
+        if port:
+            saved["midi_devices"] = [{"index": 1, "port": port, "enabled": True}]
+        else:
+            saved["midi_devices"] = []
+    # Migrate old midi_map dict -> midi_routes array
+    if "midi_map" in saved and "midi_routes" not in saved:
+        midi_map = saved.pop("midi_map", {})
+        routes = []
+        inputs = set()
+        rid = 1
+        for key, val in midi_map.items():
+            midi_key = key if key.startswith("dev:") else f"dev:1:{key}"
+            inputs.add(midi_key)
+            output = f"{val['type']}:{val['target']}"
+            condition = {
+                "mode": val.get("mode", "always"),
+                "prob": val.get("prob", 0.5),
+                "every_pos": val.get("every_pos", 1),
+                "every_total": val.get("every_total", 4),
+            }
+            routes.append({"id": rid, "input": midi_key, "output": output, "condition": condition})
+            rid += 1
+        saved["midi_routes"] = routes
+        saved["midi_inputs"] = list(inputs)
+        saved["next_route_id"] = rid
+    # Migrate logic nodes: old single output -> outputs array
+    for ln in saved.get("logic_nodes", []):
+        if "output" in ln and "outputs" not in ln:
+            if ln["output"]:
+                ln["outputs"] = [{"target": ln["output"], "condition": ln.get("output_condition", {})}]
+            else:
+                ln["outputs"] = []
+            del ln["output"]
+            ln.pop("output_condition", None)
+    return saved
 
 # ============================================================
 # SHADERS
@@ -1169,84 +1284,175 @@ class RenderEngine:
 class MidiEngine:
     def __init__(self):
         self.running = True
-        self.port = None
+        self.open_ports = {}      # {index: mido.Input}
+        self.device_threads = {}  # {index: Thread}
 
     def start(self):
-        threading.Thread(target=self._run, daemon=True).start()
+        threading.Thread(target=self._device_manager, daemon=True).start()
 
-    def _run(self):
-        global midi_learn_mode, midi_learn_target
-        ports = mido.get_input_names()
-        print(f"MIDI ports: {ports}")
-        if not ports:
-            print("No MIDI ports. Running without MIDI.")
-            return
-        try:
-            port_name = config.get("midi_port")
-            if port_name and port_name in ports:
-                self.port = mido.open_input(port_name)
-            else:
-                self.port = mido.open_input(ports[0])
-            print(f"Opened MIDI: {self.port.name}")
-        except Exception as e:
-            print(f"MIDI error: {e}")
-            return
-
+    def _device_manager(self):
+        """Monitor config['midi_devices'] and open/close ports as needed."""
         while self.running:
-            for msg in self.port.iter_pending():
-                # MIDI Stop: reset all counters
-                if msg.type == 'stop':
-                    midi_counters.clear()
-                    continue
+            desired = {d["index"]: d["port"] for d in config.get("midi_devices", []) if d.get("enabled", True)}
+            # Close removed devices
+            for idx in list(self.open_ports.keys()):
+                if idx not in desired:
+                    try:
+                        self.open_ports[idx].close()
+                    except Exception:
+                        pass
+                    del self.open_ports[idx]
+                    self.device_threads.pop(idx, None)
+                    print(f"MIDI Dev {idx} closed")
+            # Open new devices
+            available = mido.get_input_names()
+            for idx, port_name in desired.items():
+                if idx not in self.open_ports and port_name in available:
+                    try:
+                        port = mido.open_input(port_name)
+                        self.open_ports[idx] = port
+                        t = threading.Thread(target=self._device_loop, args=(idx, port_name), daemon=True)
+                        self.device_threads[idx] = t
+                        t.start()
+                        print(f"MIDI Dev {idx} opened: {port_name}")
+                    except Exception as e:
+                        print(f"MIDI Dev {idx} error opening {port_name}: {e}")
+            time.sleep(0.2)
 
-                midi_key = None
-                midi_value = 0
-                if msg.type == 'note_on' and msg.velocity > 0:
-                    midi_key = f"ch{msg.channel}:note:{msg.note}"
-                    midi_value = msg.velocity / 127.0
-                elif msg.type == 'control_change':
-                    midi_key = f"ch{msg.channel}:cc:{msg.control}"
-                    midi_value = msg.value / 127.0
-                if midi_key is None:
-                    continue
+    def _device_loop(self, idx, port_name):
+        """Polling loop for a single MIDI device."""
+        global midi_learn_mode, midi_learn_target, midi_learn_device
+        port = self.open_ports.get(idx)
+        if not port:
+            return
+        while self.running and idx in self.open_ports:
+            try:
+                for msg in port.iter_pending():
+                    if msg.type == 'stop':
+                        # Clear counters for routes belonging to this device
+                        prefix = f"dev:{idx}:"
+                        for route in config.get("midi_routes", []):
+                            if route["input"].startswith(prefix):
+                                midi_counters.pop(route["id"], None)
+                        midi_clock_ticks.pop(idx, None)
+                        continue
 
-                if midi_learn_mode and midi_learn_target:
-                    config["midi_map"][midi_key] = midi_learn_target.copy()
-                    midi_learn_mode = False
-                    midi_learn_target = None
-                    broadcast_sync({"type": "midi_learned", "key": midi_key, "target": config["midi_map"][midi_key]})
-                    broadcast_sync({"type": "config", "config": get_client_config()})
-                    continue
+                    if msg.type == 'start':
+                        midi_clock_ticks[idx] = 0
+                        continue
 
-                mapping = config["midi_map"].get(midi_key)
-                if mapping:
-                    # Check probability / counter mode
-                    mode = mapping.get("mode", "always")
-                    should_fire = True
-                    if mode == "prob":
-                        should_fire = random.random() < mapping.get("prob", 1.0)
-                    elif mode == "every":
-                        midi_counters[midi_key] = midi_counters.get(midi_key, 0) + 1
-                        pos = mapping.get("every_pos", 1)
-                        total = mapping.get("every_total", 4)
-                        should_fire = midi_counters[midi_key] == pos
-                        if midi_counters[midi_key] >= total:
-                            midi_counters[midi_key] = 0
+                    if msg.type == 'clock':
+                        midi_clock_ticks[idx] = midi_clock_ticks.get(idx, 0) + 1
+                        clock_key = f"dev:{idx}:clock"
+                        clk_settings = config.get("clock_settings", {}).get(clock_key, {})
+                        div_val = clk_settings.get("div", 24)
+                        if div_val > 0 and midi_clock_ticks[idx] % div_val == 0:
+                            routes = midi_route_index.get(clock_key, [])
+                            for route in routes:
+                                cond = route.get("condition", {})
+                                mode = cond.get("mode", "always")
+                                should_fire = True
+                                if mode == "prob":
+                                    should_fire = random.random() < cond.get("prob", 1.0)
+                                elif mode == "every":
+                                    counter_key = route["id"]
+                                    midi_counters[counter_key] = midi_counters.get(counter_key, 0) + 1
+                                    pos = cond.get("every_pos", 1)
+                                    total = cond.get("every_total", 4)
+                                    should_fire = midi_counters[counter_key] == pos
+                                    if midi_counters[counter_key] >= total:
+                                        midi_counters[counter_key] = 0
+                                output = route["output"]
+                                otype, otarget = output.split(":", 1)
+                                if should_fire:
+                                    if otype == "trigger" and otarget in config["triggers"]:
+                                        config["triggers"][otarget]["value"] = 1.0
+                                        broadcast_sync({"type": "trigger_fire", "name": otarget})
+                                    elif otype == "toggle" and otarget in config["toggles"]:
+                                        config["toggles"][otarget]["value"] = not config["toggles"][otarget]["value"]
+                                        broadcast_sync({"type": "toggle", "name": otarget, "value": config["toggles"][otarget]["value"]})
+                                    elif otype == "logic":
+                                        parts = otarget.split(":")
+                                        fire_logic_input(int(parts[0]), int(parts[1]), set())
+                            broadcast_sync({"type": "midi_activity", "key": clock_key, "value": 1.0})
+                        continue
 
-                    tgt = mapping["target"]
-                    mtype = mapping["type"]
-                    if should_fire:
-                        if mtype == "trigger" and tgt in config["triggers"]:
-                            config["triggers"][tgt]["value"] = 1.0
-                            broadcast_sync({"type": "trigger_fire", "name": tgt})
-                        elif mtype == "toggle" and tgt in config["toggles"]:
-                            config["toggles"][tgt]["value"] = not config["toggles"][tgt]["value"]
-                            broadcast_sync({"type": "toggle", "name": tgt, "value": config["toggles"][tgt]["value"]})
-                    if mtype == "param" and tgt in config["params"]:
-                        p = config["params"][tgt]
-                        p["value"] = p["min"] + midi_value * (p["max"] - p["min"])
-                        broadcast_sync({"type": "param", "name": tgt, "value": p["value"]})
-                broadcast_sync({"type": "midi_activity", "key": midi_key, "value": midi_value})
+                    midi_key = None
+                    midi_value = 0
+                    if msg.type == 'note_on' and msg.velocity > 0:
+                        midi_key = f"dev:{idx}:ch{msg.channel}:note:{msg.note}"
+                        midi_value = msg.velocity / 127.0
+                    elif msg.type == 'control_change':
+                        midi_key = f"dev:{idx}:ch{msg.channel}:cc:{msg.control}"
+                        midi_value = msg.value / 127.0
+                    if midi_key is None:
+                        continue
+
+                    if midi_learn_mode:
+                        # Check device filter
+                        if midi_learn_device is not None and midi_learn_device != idx:
+                            continue
+                        # Add input if new
+                        if midi_key not in config.get("midi_inputs", []):
+                            config.setdefault("midi_inputs", []).append(midi_key)
+                        # If a target output was specified, auto-create route (skip if duplicate)
+                        if midi_learn_target:
+                            out = midi_learn_target["output"]
+                            dup = any(r["input"] == midi_key and r["output"] == out for r in config.get("midi_routes", []))
+                            if not dup:
+                                rid = config.get("next_route_id", 1)
+                                route = {
+                                    "id": rid, "input": midi_key,
+                                    "output": out,
+                                    "condition": {"mode": "always", "prob": 0.5, "every_pos": 1, "every_total": 4}
+                                }
+                                config.setdefault("midi_routes", []).append(route)
+                                config["next_route_id"] = rid + 1
+                                rebuild_route_index()
+                        midi_learn_mode = False
+                        midi_learn_target = None
+                        midi_learn_device = None
+                        broadcast_sync({"type": "midi_learned", "key": midi_key})
+                        broadcast_sync({"type": "config", "config": get_client_config()})
+                        continue
+
+                    routes = midi_route_index.get(midi_key, [])
+                    for route in routes:
+                        cond = route.get("condition", {})
+                        mode = cond.get("mode", "always")
+                        should_fire = True
+                        if mode == "prob":
+                            should_fire = random.random() < cond.get("prob", 1.0)
+                        elif mode == "every":
+                            counter_key = route["id"]
+                            midi_counters[counter_key] = midi_counters.get(counter_key, 0) + 1
+                            pos = cond.get("every_pos", 1)
+                            total = cond.get("every_total", 4)
+                            should_fire = midi_counters[counter_key] == pos
+                            if midi_counters[counter_key] >= total:
+                                midi_counters[counter_key] = 0
+
+                        output = route["output"]
+                        otype, otarget = output.split(":", 1)
+                        if should_fire:
+                            if otype == "trigger" and otarget in config["triggers"]:
+                                config["triggers"][otarget]["value"] = 1.0
+                                broadcast_sync({"type": "trigger_fire", "name": otarget})
+                            elif otype == "toggle" and otarget in config["toggles"]:
+                                config["toggles"][otarget]["value"] = not config["toggles"][otarget]["value"]
+                                broadcast_sync({"type": "toggle", "name": otarget, "value": config["toggles"][otarget]["value"]})
+                            elif otype == "logic":
+                                # otarget = "NODE_ID:SLOT"
+                                parts = otarget.split(":")
+                                node_id, slot = int(parts[0]), int(parts[1])
+                                fire_logic_input(node_id, slot, set())
+                        if otype == "param" and otarget in config["params"]:
+                            p = config["params"][otarget]
+                            p["value"] = p["min"] + midi_value * (p["max"] - p["min"])
+                            broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
+                    broadcast_sync({"type": "midi_activity", "key": midi_key, "value": midi_value})
+            except Exception:
+                break
             time.sleep(0.005)
 
 # ============================================================
@@ -1269,8 +1475,14 @@ def get_client_config():
                    for k, v in config["params"].items()},
         "triggers": {k: {"label": v["label"]} for k, v in config["triggers"].items()},
         "toggles": {k: {"label": v["label"], "value": v["value"]} for k, v in config["toggles"].items()},
-        "midi_map": config["midi_map"],
+        "midi_routes": config.get("midi_routes", []),
+        "midi_inputs": config.get("midi_inputs", []),
+        "logic_nodes": config.get("logic_nodes", []),
         "midi_ports": mido.get_input_names(),
+        "midi_devices": config.get("midi_devices", []),
+        "diagram_positions": config.get("diagram_positions", {}),
+        "input_aliases": config.get("input_aliases", {}),
+        "clock_settings": config.get("clock_settings", {}),
     }
 
 @app.get("/")
@@ -1279,7 +1491,7 @@ async def index():
 
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
-    global midi_learn_mode, midi_learn_target
+    global midi_learn_mode, midi_learn_target, midi_learn_device
     await ws.accept()
     connected_ws.add(ws)
     try:
@@ -1305,42 +1517,227 @@ async def websocket_endpoint(ws: WebSocket):
                 if name in config["toggles"]:
                     config["toggles"][name]["value"] = bool(data["value"])
             elif cmd == "midi_learn":
-                midi_learn_target = {"target": data["target"], "type": data["mtype"]}
+                # output is optional - if absent, just learn input
+                output = data.get("output")  # e.g. "trigger:pulse"
+                midi_learn_target = {"output": output} if output else None
+                dev = data.get("device")  # None=all, int=specific device index
+                midi_learn_device = int(dev) if dev is not None else None
                 midi_learn_mode = True
-                await ws.send_text(json.dumps({"type": "midi_learn_waiting", "target": data["target"]}))
-            elif cmd == "midi_set_mode":
+                await ws.send_text(json.dumps({"type": "midi_learn_waiting", "output": output, "device": dev}))
+            elif cmd == "midi_learn_cancel":
+                midi_learn_mode = False
+                midi_learn_target = None
+                midi_learn_device = None
+                await ws.send_text(json.dumps({"type": "midi_learn_cancelled"}))
+            elif cmd == "midi_input_add":
+                key = data.get("key", "").strip()
+                if key and key not in config.get("midi_inputs", []):
+                    config.setdefault("midi_inputs", []).append(key)
+                    broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "midi_input_edit":
+                old_key = data.get("old_key", "")
+                new_key = data.get("new_key", "").strip()
+                if old_key and new_key and old_key != new_key:
+                    inputs = config.get("midi_inputs", [])
+                    if old_key in inputs and new_key not in inputs:
+                        config["midi_inputs"] = [new_key if i == old_key else i for i in inputs]
+                        for r in config.get("midi_routes", []):
+                            if r["input"] == old_key:
+                                r["input"] = new_key
+                        rebuild_route_index()
+                        # Move alias
+                        aliases = config.get("input_aliases", {})
+                        if old_key in aliases:
+                            aliases[new_key] = aliases.pop(old_key)
+                        # Move clock settings
+                        cs = config.get("clock_settings", {})
+                        if old_key in cs:
+                            cs[new_key] = cs.pop(old_key)
+                        # Move diagram position
+                        dp = config.get("diagram_positions", {})
+                        old_pk = f"input:{old_key}"
+                        new_pk = f"input:{new_key}"
+                        if old_pk in dp:
+                            dp[new_pk] = dp.pop(old_pk)
+                        broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "route_create":
+                inp = data["input"]
+                output = data["output"]
+                dup = any(r["input"] == inp and r["output"] == output for r in config.get("midi_routes", []))
+                if not dup:
+                    rid = config.get("next_route_id", 1)
+                    route = {
+                        "id": rid, "input": inp, "output": output,
+                        "condition": {"mode": "always", "prob": 0.5, "every_pos": 1, "every_total": 4}
+                    }
+                    config.setdefault("midi_routes", []).append(route)
+                    config["next_route_id"] = rid + 1
+                    rebuild_route_index()
+                broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "route_delete":
+                rid = int(data["id"])
+                config["midi_routes"] = [r for r in config.get("midi_routes", []) if r["id"] != rid]
+                midi_counters.pop(rid, None)
+                rebuild_route_index()
+                broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "route_set_condition":
+                rid = int(data["id"])
+                for r in config.get("midi_routes", []):
+                    if r["id"] == rid:
+                        r["condition"] = {
+                            "mode": data.get("mode", "always"),
+                            "prob": float(data.get("prob", 0.5)),
+                            "every_pos": int(data.get("every_pos", 1)),
+                            "every_total": int(data.get("every_total", 4)),
+                        }
+                        midi_counters.pop(rid, None)
+                        break
+                broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "midi_input_delete":
                 key = data["key"]
-                if key in config["midi_map"]:
-                    m = config["midi_map"][key]
-                    m["mode"] = data.get("mode", "always")
-                    m["prob"] = float(data.get("prob", 0.5))
-                    m["every_pos"] = int(data.get("every_pos", 1))
-                    m["every_total"] = int(data.get("every_total", 4))
-                    midi_counters.pop(key, None)
-                await ws.send_text(json.dumps({"type": "config", "config": get_client_config()}))
-            elif cmd == "midi_unmap":
-                key = data["key"]
-                if key in config["midi_map"]:
-                    del config["midi_map"][key]
-                await ws.send_text(json.dumps({"type": "config", "config": get_client_config()}))
+                inputs = config.get("midi_inputs", [])
+                config["midi_inputs"] = [i for i in inputs if i != key]
+                # Also delete routes using this input
+                removed_ids = [r["id"] for r in config.get("midi_routes", []) if r["input"] == key]
+                config["midi_routes"] = [r for r in config.get("midi_routes", []) if r["input"] != key]
+                for rid in removed_ids:
+                    midi_counters.pop(rid, None)
+                # Clean up clock settings and aliases
+                config.get("clock_settings", {}).pop(key, None)
+                config.get("input_aliases", {}).pop(key, None)
+                rebuild_route_index()
+                broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "logic_create":
+                ltype = data.get("type", "AND")
+                lid = config.get("next_logic_id", 1)
+                node = {"id": lid, "type": ltype, "outputs": [], "window": 100}
+                config.setdefault("logic_nodes", []).append(node)
+                config["next_logic_id"] = lid + 1
+                broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "logic_delete":
+                lid = int(data["id"])
+                config["logic_nodes"] = [n for n in config.get("logic_nodes", []) if n["id"] != lid]
+                # Remove routes targeting this logic node
+                prefix = f"logic:{lid}:"
+                config["midi_routes"] = [r for r in config.get("midi_routes", []) if not r["output"].startswith(prefix)]
+                # Remove outputs in other logic nodes that target this one
+                for n in config.get("logic_nodes", []):
+                    n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
+                rebuild_route_index()
+                logic_fire_times.pop((lid, 0), None)
+                logic_fire_times.pop((lid, 1), None)
+                broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "logic_set":
+                lid = int(data["id"])
+                for n in config.get("logic_nodes", []):
+                    if n["id"] == lid:
+                        if "type" in data: n["type"] = data["type"]
+                        if "window" in data: n["window"] = int(data["window"])
+                        logic_fire_times.pop((lid, 0), None)
+                        logic_fire_times.pop((lid, 1), None)
+                        break
+                broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "logic_add_output":
+                lid = int(data["id"])
+                target = data["target"]
+                for n in config.get("logic_nodes", []):
+                    if n["id"] == lid:
+                        outputs = n.setdefault("outputs", [])
+                        # Don't duplicate same target
+                        if not any(o["target"] == target for o in outputs):
+                            outputs.append({"target": target, "condition": {}})
+                        break
+                broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "logic_remove_output":
+                lid = int(data["id"])
+                target = data["target"]
+                for n in config.get("logic_nodes", []):
+                    if n["id"] == lid:
+                        n["outputs"] = [o for o in n.get("outputs", []) if o["target"] != target]
+                        break
+                broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "logic_set_output_condition":
+                lid = int(data["id"])
+                target = data["target"]
+                cond = {"mode": data.get("mode", "always"), "prob": float(data.get("prob", 0.5)),
+                        "every_pos": int(data.get("every_pos", 1)), "every_total": int(data.get("every_total", 4))}
+                for n in config.get("logic_nodes", []):
+                    if n["id"] == lid:
+                        for o in n.get("outputs", []):
+                            if o["target"] == target:
+                                o["condition"] = cond
+                                break
+                        break
+                broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "midi_add_device":
+                port_name = data.get("port")
+                if port_name:
+                    devices = config.get("midi_devices", [])
+                    existing_indices = [d["index"] for d in devices]
+                    next_idx = max(existing_indices, default=0) + 1
+                    devices.append({"index": next_idx, "port": port_name, "enabled": True})
+                    config["midi_devices"] = devices
+                    broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "midi_remove_device":
+                idx = int(data.get("index", 0))
+                devices = config.get("midi_devices", [])
+                config["midi_devices"] = [d for d in devices if d["index"] != idx]
+                broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "set_input_alias":
+                key = data.get("key", "")
+                alias = data.get("alias", "").strip()
+                aliases = config.get("input_aliases", {})
+                if alias:
+                    aliases[key] = alias
+                else:
+                    aliases.pop(key, None)
+                config["input_aliases"] = aliases
+                broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "set_clock_div":
+                key = data.get("key", "")
+                div_val = int(data.get("div", 24))
+                if div_val < 1: div_val = 1
+                cs = config.setdefault("clock_settings", {})
+                cs[key] = {"div": div_val}
+                broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "save_positions":
+                config["diagram_positions"] = data.get("positions", {})
             elif cmd == "save_config":
                 with open("midi_visual_config.json", "w") as f:
                     json.dump({"scene": config.get("scene", "clouds"),
                                "params": {k: v["value"] for k, v in config["params"].items()},
                                "toggles": {k: v["value"] for k, v in config["toggles"].items()},
-                               "midi_map": config["midi_map"]}, f, indent=2)
+                               "midi_routes": config.get("midi_routes", []),
+                               "midi_inputs": config.get("midi_inputs", []),
+                               "next_route_id": config.get("next_route_id", 1),
+                               "logic_nodes": config.get("logic_nodes", []),
+                               "next_logic_id": config.get("next_logic_id", 1),
+                               "midi_devices": config.get("midi_devices", []),
+                               "diagram_positions": config.get("diagram_positions", {}),
+                               "input_aliases": config.get("input_aliases", {}),
+                               "clock_settings": config.get("clock_settings", {})}, f, indent=2)
                 await ws.send_text(json.dumps({"type": "saved"}))
             elif cmd == "load_config":
                 if os.path.exists("midi_visual_config.json"):
                     with open("midi_visual_config.json") as f:
                         saved = json.load(f)
+                    saved = migrate_config(saved)
                     for k, v in saved.get("params", {}).items():
                         if k in config["params"]: config["params"][k]["value"] = v
                     for k, v in saved.get("toggles", {}).items():
                         if k in config["toggles"]: config["toggles"][k]["value"] = v
-                    config["midi_map"] = saved.get("midi_map", {})
+                    config["midi_routes"] = saved.get("midi_routes", [])
+                    config["midi_inputs"] = saved.get("midi_inputs", [])
+                    config["next_route_id"] = saved.get("next_route_id", 1)
+                    config["logic_nodes"] = saved.get("logic_nodes", [])
+                    config["next_logic_id"] = saved.get("next_logic_id", 1)
+                    config["midi_devices"] = saved.get("midi_devices", [])
+                    config["diagram_positions"] = saved.get("diagram_positions", {})
+                    config["input_aliases"] = saved.get("input_aliases", {})
+                    config["clock_settings"] = saved.get("clock_settings", {})
                     s = saved.get("scene", "clouds")
                     if s in SCENES: config["scene"] = s
+                    rebuild_route_index()
                 await ws.send_text(json.dumps({"type": "config", "config": get_client_config()}))
     except WebSocketDisconnect:
         pass
@@ -1374,52 +1771,202 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 .sw .vl{font-size:11px;color:#555;min-width:35px;text-align:right}
 .midi-ind{display:inline-block;width:8px;height:8px;border-radius:50%;background:#333;margin-left:6px;transition:background .1s}
 .midi-ind.active{background:#0f0}
-.map-item{font-size:11px;color:#666;padding:4px 8px;background:#0a0a12;border:1px solid #1a1a1a;border-radius:3px;margin:2px;display:inline-flex;align-items:center;gap:6px}
-.map-item .del{color:#f44;cursor:pointer;font-weight:bold}
 .status{font-size:10px;color:#333;text-align:center;margin-top:8px}
+.dev-item{display:flex;align-items:center;gap:6px;padding:4px 8px;background:#0a0a12;border:1px solid #1a1a1a;border-radius:3px;margin:2px 0;font-size:11px;color:#aaa}
+.dev-item .dev-badge{background:#1a3a1a;color:#4f4;padding:1px 5px;border-radius:2px;font-size:10px}
+.dev-item .del{color:#f44;cursor:pointer;font-weight:bold;margin-left:auto}
 .action-row{display:flex;gap:6px;margin-top:10px}
 .action-btn{padding:10px;border:1px solid #2a2a2a;border-radius:4px;background:#0e0e18;color:#666;font-size:12px;cursor:pointer;flex:1;text-align:center;font-family:inherit}
 .action-btn:active{background:#1a1a2a}
 .section{background:#08080e;border:1px solid #151520;border-radius:6px;padding:10px;margin-bottom:10px}
+/* Tabs */
+.tab-bar{display:flex;gap:0;margin-bottom:10px}
+.tab-btn{flex:1;padding:10px;text-align:center;font-size:13px;color:#555;background:#08080e;border:1px solid #1a1a2a;cursor:pointer;font-family:inherit;letter-spacing:1px;text-transform:uppercase;transition:all .15s}
+.tab-btn:first-child{border-radius:6px 0 0 6px}
+.tab-btn:last-child{border-radius:0 6px 6px 0}
+.tab-btn.active{color:#fff;background:#1a1a2a;border-color:#333}
+.tab-content{display:none}
+.tab-content.active{display:block}
+/* Routing header */
+.routing-header{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.routing-header h2{margin:0}
+.routing-btns{display:flex;gap:6px}
+/* Block diagram */
+.diagram{position:relative;min-height:400px;border:1px solid #1a1a2a;border-radius:4px;overflow:hidden}
+.diagram-svg{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:0}
+.diagram-svg path{pointer-events:stroke;cursor:pointer}
+.block{padding:6px 10px;border:1px solid #2a2a2a;border-radius:4px;background:#0e0e18;font-size:11px;color:#888;cursor:grab;white-space:nowrap;transition:border-color .15s,color .15s,box-shadow .15s;position:absolute;z-index:1;user-select:none}
+.block.dragging{cursor:grabbing;z-index:10;opacity:.85}
+.block:hover{border-color:#555}
+.block.selected{border-color:#ffaa00;color:#ffaa00;box-shadow:0 0 8px rgba(255,170,0,.2)}
+.block.input-block .del{position:absolute;top:-4px;right:-4px;width:14px;height:14px;background:#f44;color:#fff;border-radius:50%;font-size:9px;line-height:14px;text-align:center;cursor:pointer;display:none}
+.block.input-block:hover .del{display:block}
+.block.clock-block{border-color:#2a2a1a;border-left:3px solid #fa0}
+.block.flash-green{border-color:#0f0;color:#0f0;box-shadow:0 0 8px rgba(0,255,0,.3)}
+.block.output-block.connected{border-color:#444;color:#aaa}
+.block.output-block.has-route{border-left:3px solid #4f4}
+.dev-badge{background:#1a3a1a;color:#4f4;padding:0 3px;border-radius:2px;font-size:9px;margin-right:3px}
+.input-label{display:flex;flex-direction:column;line-height:1.3}
+.input-alias{color:#ccc;font-size:11px}
+.input-key{color:#555;font-size:9px}
+.alias-input{background:#0a0a10;color:#ccc;border:1px solid #ffaa00;padding:2px 4px;font-size:11px;font-family:inherit;border-radius:3px;width:80px;outline:none}
+/* Logic nodes */
+.logic-block{border:1px solid #444;border-radius:5px;background:#0e0e18;padding:0;cursor:grab;display:flex;flex-direction:row;align-items:stretch;min-width:80px;transition:border-color .15s,color .15s,box-shadow .15s;position:absolute;z-index:1;user-select:none}
+.logic-block.dragging{cursor:grabbing;z-index:10;opacity:.85}
+.logic-block:hover{border-color:#666}
+.logic-block.selected{border-color:#ffaa00;box-shadow:0 0 8px rgba(255,170,0,.2)}
+.logic-block .del{position:absolute;top:-5px;right:-5px;width:14px;height:14px;background:#f44;color:#fff;border-radius:50%;font-size:9px;line-height:14px;text-align:center;cursor:pointer;display:none;z-index:2}
+.logic-block:hover .del{display:block}
+.logic-ports{display:flex;flex-direction:column;justify-content:center;gap:2px;padding:3px 0 3px 4px}
+.logic-port{font-size:9px;color:#666;padding:2px 3px;border-radius:2px;cursor:pointer;transition:all .1s}
+.logic-port:hover{color:#ffaa00}
+.logic-port.connected{color:#4f4}
+.logic-body{padding:4px 8px;font-size:11px;color:#aaa;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+.logic-type{font-weight:bold;color:#ff8800;font-size:12px}
+.logic-window{font-size:8px;color:#555}
+.logic-out-port{display:flex;align-items:center;padding:2px 4px 2px 0;font-size:9px;color:#666;cursor:pointer}
+.logic-out-port:hover{color:#ffaa00}
+.logic-out-port.connected{color:#4f4}
+.logic-out-port.add-out{color:#444;font-size:11px;justify-content:flex-end}
+.learn-input-btn{padding:8px 12px;border:1px dashed #444;border-radius:4px;background:transparent;color:#666;font-size:11px;cursor:pointer;text-align:center;font-family:inherit;transition:all .15s}
+.learn-input-btn:hover{border-color:#ffaa00;color:#ffaa00}
+.learn-input-btn.waiting{border-color:#ffaa00;color:#ffaa00;animation:blink .5s infinite}
+/* Condition popup */
+.cond-popup{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:#111;border:1px solid #333;border-radius:6px;padding:14px;z-index:100;min-width:220px;box-shadow:0 4px 20px rgba(0,0,0,.8)}
+.cond-popup h3{font-size:12px;color:#888;margin-bottom:10px;text-transform:uppercase;letter-spacing:1px}
+.cond-popup select,.cond-popup input{background:#0a0a10;color:#ccc;border:1px solid #333;padding:6px;font-size:12px;font-family:inherit;border-radius:3px;width:100%;margin-bottom:8px}
+.cond-popup .cond-row{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.cond-popup .cond-row label{font-size:11px;color:#666;min-width:50px}
+.cond-popup .cond-btns{display:flex;gap:6px;margin-top:8px}
+.cond-popup .cond-btns div{flex:1;padding:8px;text-align:center;border:1px solid #333;border-radius:4px;cursor:pointer;font-size:11px;color:#888;font-family:inherit}
+.cond-popup .cond-btns div:hover{border-color:#666;color:#ccc}
+.cond-popup .cond-btns .del-btn{border-color:#f44;color:#f44}
+.overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.5);z-index:99}
 </style>
 </head>
 <body>
-<div class="section"><h2>Scene</h2><div class="row" id="scenes"></div></div>
-<div class="section"><h2>Triggers <span class="midi-ind" id="midi-light"></span></h2><div class="row" id="triggers"></div></div>
-<div class="section"><h2>Toggles</h2><div class="row" id="toggles"></div></div>
-<div class="section"><h2>Parameters</h2><div id="params"></div></div>
-<div class="section"><h2>MIDI Mapping</h2><div id="midi-map"></div><div style="margin-top:8px"><div class="row" id="learn-targets"></div></div><div id="learn-status" style="font-size:11px;color:#ffaa00;margin-top:4px"></div></div>
-<div class="action-row"><div class="action-btn" id="save-btn">Save</div><div class="action-btn" id="load-btn">Load</div></div>
+<div class="tab-bar">
+  <div class="tab-btn active" data-tab="control">Control</div>
+  <div class="tab-btn" data-tab="midi">MIDI</div>
+</div>
+
+<div id="tab-control" class="tab-content active">
+  <div class="section"><h2>Scene</h2><div class="row" id="scenes"></div></div>
+  <div class="section"><h2>Triggers <span class="midi-ind" id="midi-light"></span></h2><div class="row" id="triggers"></div></div>
+  <div class="section"><h2>Toggles</h2><div class="row" id="toggles"></div></div>
+  <div class="section"><h2>Parameters</h2><div id="params"></div></div>
+  <div class="action-row"><div class="action-btn" id="save-btn">Save</div><div class="action-btn" id="load-btn">Load</div></div>
+</div>
+
+<div id="tab-midi" class="tab-content">
+  <div class="section">
+    <h2>MIDI Devices</h2>
+    <div id="midi-devices"></div>
+    <div style="margin-top:6px;display:flex;gap:6px;align-items:center">
+      <select id="midi-port-sel" style="flex:1;background:#111;color:#ccc;border:1px solid #333;padding:6px;font-size:11px;font-family:inherit;border-radius:3px"><option value="">-- select port --</option></select>
+      <div class="action-btn" id="midi-add-btn" style="flex:0;padding:6px 12px;font-size:11px">+ Add</div>
+    </div>
+  </div>
+  <div class="section">
+    <div class="routing-header">
+      <h2>MIDI Routing <span class="midi-ind" id="midi-light2"></span></h2>
+      <div class="routing-btns">
+        <div class="learn-input-btn" id="learn-input-btn">+ Learn</div>
+        <div class="learn-input-btn" id="add-manual-btn" style="font-size:10px;padding:5px 10px">+ Manual</div>
+        <div class="learn-input-btn" id="add-logic-btn" style="font-size:10px;padding:5px 10px">+ Logic</div>
+      </div>
+    </div>
+    <div id="learn-status" style="font-size:11px;color:#ffaa00;margin-bottom:6px;min-height:16px"></div>
+    <div class="diagram" id="diagram">
+      <svg class="diagram-svg" id="diagram-svg"></svg>
+    </div>
+  </div>
+</div>
+
 <div class="status" id="status">connecting...</div>
+
 <script>
 let ws,cfg={};
+let connectingFrom=null; // {type:'input',key:'...'} or {type:'output',key:'...'}
+let learnMode=false;
+
 function connect(){
   ws=new WebSocket('ws://'+location.host+'/ws');
   ws.onopen=()=>document.getElementById('status').textContent='connected';
   ws.onclose=()=>{document.getElementById('status').textContent='disconnected';setTimeout(connect,2000)};
   ws.onmessage=e=>{
     const d=JSON.parse(e.data);
-    if(d.type==='config'){cfg=d.config;buildUI()}
+    if(d.type==='config'){cfg=d.config;if(cfg.diagram_positions)diagramPositions=cfg.diagram_positions;buildUI();buildDiagram()}
     else if(d.type==='trigger_fire')flashBtn(d.name);
     else if(d.type==='toggle')updateToggle(d.name,d.value);
     else if(d.type==='param')updateParam(d.name,d.value);
-    else if(d.type==='midi_activity')flashMidi();
-    else if(d.type==='midi_learn_waiting')document.getElementById('learn-status').textContent='Waiting: '+d.target;
-    else if(d.type==='midi_learned'){document.getElementById('learn-status').textContent='Mapped '+d.key;setTimeout(()=>document.getElementById('learn-status').textContent='',3000)}
+    else if(d.type==='midi_activity'){flashMidi();flashInput(d.key)}
+    else if(d.type==='midi_learn_waiting'){
+      learnMode=true;
+      document.getElementById('learn-input-btn').classList.add('waiting');
+      const s=document.getElementById('learn-status');
+      const devInfo=d.device!=null?' (Dev '+d.device+')':' (all)';
+      s.textContent=d.output?'Press MIDI key'+devInfo+' to map to '+d.output:'Press MIDI key'+devInfo+' to learn input...';
+    }
+    else if(d.type==='midi_learned'){
+      learnMode=false;connectingFrom=null;
+      document.getElementById('learn-input-btn').classList.remove('waiting');
+      document.getElementById('learn-status').textContent='Learned: '+shortKey(d.key);
+      setTimeout(()=>document.getElementById('learn-status').textContent='',3000);
+    }
+    else if(d.type==='midi_learn_cancelled'){learnMode=false;document.getElementById('learn-input-btn').classList.remove('waiting');document.getElementById('learn-status').textContent=''}
     else if(d.type==='scene'){cfg.scene=d.name;document.querySelectorAll('[data-scene]').forEach(b=>b.classList.toggle('on',b.dataset.scene===d.name))}
     else if(d.type==='saved'){document.getElementById('status').textContent='saved';setTimeout(()=>document.getElementById('status').textContent='connected',2000)}
   };
 }
 function send(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))}
+function shortKey(k){return k.replace(new RegExp('^dev:\\\\d+:'),'').replace(new RegExp('ch(\\\\d+)'),(m,n)=>'ch'+(parseInt(n)+1))}
 function flashBtn(n){const e=document.getElementById('trig-'+n);if(e){e.classList.add('fire');setTimeout(()=>e.classList.remove('fire'),200)}}
-function flashMidi(){const e=document.getElementById('midi-light');e.classList.add('active');setTimeout(()=>e.classList.remove('active'),150)}
+function flashMidi(){
+  for(const id of['midi-light','midi-light2']){const e=document.getElementById(id);if(e){e.classList.add('active');setTimeout(()=>e.classList.remove('active'),150)}}
+}
+function flashInput(key){
+  const el=document.querySelector('[data-input="'+key+'"]');
+  if(el){el.classList.add('flash-green');setTimeout(()=>el.classList.remove('flash-green'),200)}
+}
 function updateToggle(n,v){const e=document.getElementById('tog-'+n);if(e)e.classList.toggle('on',v)}
 function updateParam(n,v){const e=document.getElementById('par-'+n),vl=document.getElementById('parv-'+n);if(e)e.value=v*100;if(vl)vl.textContent=Math.round(v*100)}
+
+// ---- Tab switching ----
+document.querySelectorAll('.tab-btn').forEach(btn=>{
+  btn.addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(c=>c.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-'+btn.dataset.tab).classList.add('active');
+    if(btn.dataset.tab==='midi')setTimeout(()=>{autoLayout();buildDiagram()},50);
+  });
+});
+
+// ---- Control tab ----
+function buildDeviceList(){
+  const devices=cfg.midi_devices||[];
+  const ports=cfg.midi_ports||[];
+  const usedPorts=devices.map(d=>d.port);
+  let h='';
+  if(devices.length===0)h='<span style="font-size:11px;color:#333">No devices</span>';
+  for(const d of devices){
+    h+='<div class="dev-item"><span class="dev-badge">Dev '+d.index+'</span><span>'+d.port+'</span><span class="del" data-dri="'+d.index+'">x</span></div>';
+  }
+  document.getElementById('midi-devices').innerHTML=h;
+  document.querySelectorAll('[data-dri]').forEach(el=>{el.addEventListener('pointerdown',e=>{e.preventDefault();send({cmd:'midi_remove_device',index:parseInt(el.dataset.dri)})})});
+  const sel=document.getElementById('midi-port-sel');
+  sel.innerHTML='<option value="">-- select port --</option>';
+  for(const p of ports){
+    if(!usedPorts.includes(p))sel.innerHTML+='<option value="'+p+'">'+p+'</option>';
+  }
+}
+
 function buildUI(){
   let h='';
-  const sceneLabels={'clouds':'Clouds','city':'City Traffic'};
   for(const s of (cfg.scenes||['clouds'])){
-    h+='<div class="btn'+(cfg.scene===s?' on':'')+'" data-scene="'+s+'">'+(sceneLabels[s]||s)+'</div>';
+    h+='<div class="btn'+(cfg.scene===s?' on':'')+'" data-scene="'+s+'">'+s+'</div>';
   }
   document.getElementById('scenes').innerHTML=h;
   document.querySelectorAll('[data-scene]').forEach(el=>{el.addEventListener('pointerdown',e=>{
@@ -1438,61 +1985,768 @@ function buildUI(){
   for(const[k,v]of Object.entries(cfg.params||{}))h+='<div class="sw"><span>'+v.label+'</span><input type="range" id="par-'+k+'" min="0" max="100" value="'+Math.round(v.value*100)+'" data-p="'+k+'"><span class="vl" id="parv-'+k+'">'+Math.round(v.value*100)+'</span></div>';
   document.getElementById('params').innerHTML=h;
   document.querySelectorAll('[data-p]').forEach(el=>{el.addEventListener('input',()=>{document.getElementById('parv-'+el.dataset.p).textContent=el.value;send({cmd:'set_param',name:el.dataset.p,value:el.value/100})})});
-  h='';
-  for(const[key,m]of Object.entries(cfg.midi_map||{})){
-    const mode=m.mode||'always',prob=m.prob||0.5,ePos=m.every_pos||1,eTotal=m.every_total||4;
-    h+='<div class="map-row" style="display:flex;align-items:center;gap:6px;margin:3px 0;font-size:11px">';
-    h+='<span style="color:#aaa;min-width:120px">'+key+' &gt; '+m.target+'</span>';
-    h+='<select data-mmode="'+key+'" style="background:#111;color:#fff;border:1px solid #333;font-size:10px">';
-    h+='<option value="always"'+(mode==='always'?' selected':'')+'>always</option>';
-    h+='<option value="prob"'+(mode==='prob'?' selected':'')+'>prob</option>';
-    h+='<option value="every"'+(mode==='every'?' selected':'')+'>every</option></select>';
-    h+='<input data-mval="'+key+'" value="'+(mode==='prob'?Math.round(prob*100):ePos+':'+eTotal)+'" style="width:44px;background:#111;color:#fff;border:1px solid #333;font-size:10px;text-align:center;display:'+(mode==='always'?'none':'inline')+'">';
-    h+='<span data-munit="'+key+'" style="font-size:9px;color:#666;display:'+(mode==='always'?'none':'inline')+'">'+(mode==='prob'?'%':'')+'</span>';
-    h+=' <span class="del" data-mk="'+key+'" style="cursor:pointer;color:#f44">x</span></div>';
-  }
-  document.getElementById('midi-map').innerHTML=h||'<span style="font-size:11px;color:#333">No mappings</span>';
-  document.querySelectorAll('[data-mk]').forEach(el=>{el.addEventListener('pointerdown',e=>{e.preventDefault();send({cmd:'midi_unmap',key:el.dataset.mk})})});
-  function sendMode(k){
-    const sel=document.querySelector('[data-mmode="'+k+'"]');
-    const valEl=document.querySelector('[data-mval="'+k+'"]');
-    const mode=sel.value,raw=valEl.value;
-    let msg={cmd:'midi_set_mode',key:k,mode:mode,prob:0.5,every_pos:1,every_total:4};
-    if(mode==='prob')msg.prob=parseInt(raw)/100;
-    else if(mode==='every'){const p=raw.split(':');msg.every_pos=parseInt(p[0])||1;msg.every_total=parseInt(p[1])||4;}
-    send(msg);
-  }
-  document.querySelectorAll('[data-mmode]').forEach(sel=>{sel.addEventListener('change',()=>{
-    const k=sel.dataset.mmode,mode=sel.value;
-    const valEl=document.querySelector('[data-mval="'+k+'"]');
-    const unitEl=document.querySelector('[data-munit="'+k+'"]');
-    valEl.style.display=mode==='always'?'none':'inline';
-    unitEl.style.display=mode==='always'?'none':'inline';
-    unitEl.textContent=mode==='prob'?'%':'';
-    valEl.value=mode==='prob'?'50':'1:4';
-    sendMode(k);
-  })});
-  document.querySelectorAll('[data-mval]').forEach(inp=>{inp.addEventListener('change',()=>{sendMode(inp.dataset.mval)})});
-  h='<div style="font-size:10px;color:#444;margin-bottom:4px">Tap to MIDI-learn:</div>';
-  for(const[k,v]of Object.entries(cfg.triggers||{}))h+='<div class="btn" style="font-size:10px;padding:8px 4px" data-learn="'+k+'" data-lt="trigger">'+v.label+'</div>';
-  for(const[k,v]of Object.entries(cfg.toggles||{}))h+='<div class="btn" style="font-size:10px;padding:8px 4px" data-learn="'+k+'" data-lt="toggle">'+v.label+'</div>';
-  for(const[k,v]of Object.entries(cfg.params||{}))h+='<div class="btn" style="font-size:10px;padding:8px 4px" data-learn="'+k+'" data-lt="param">'+v.label+'</div>';
-  document.getElementById('learn-targets').innerHTML=h;
-  document.querySelectorAll('[data-learn]').forEach(el=>{el.addEventListener('pointerdown',e=>{e.preventDefault();send({cmd:'midi_learn',target:el.dataset.learn,mtype:el.dataset.lt});el.classList.add('learn');setTimeout(()=>el.classList.remove('learn'),5000)})});
+  buildDeviceList();
 }
+
+function clockDivLabel(dv){
+  if(dv===96)return '1/4';
+  if(dv===48)return '1/2';
+  if(dv===24)return '1x';
+  if(dv===12)return '2x';
+  if(dv===6)return '4x';
+  if(dv===3)return '8x';
+  return dv+'t';
+}
+
+// ---- MIDI tab: Block Diagram ----
+function getAllOutputs(){
+  const outs=[];
+  for(const[k,v]of Object.entries(cfg.triggers||{}))outs.push({key:'trigger:'+k,label:v.label,type:'trigger'});
+  for(const[k,v]of Object.entries(cfg.toggles||{}))outs.push({key:'toggle:'+k,label:v.label,type:'toggle'});
+  for(const[k,v]of Object.entries(cfg.params||{}))outs.push({key:'param:'+k,label:v.label,type:'param'});
+  return outs;
+}
+
+function getRoutesForOutput(outKey){
+  return (cfg.midi_routes||[]).filter(r=>r.output===outKey);
+}
+
+function getOutputLabel(outKey){
+  if(!outKey)return '?';
+  const parts=outKey.split(':');
+  if(parts[0]==='trigger'&&cfg.triggers&&cfg.triggers[parts[1]])return cfg.triggers[parts[1]].label;
+  if(parts[0]==='toggle'&&cfg.toggles&&cfg.toggles[parts[1]])return cfg.toggles[parts[1]].label;
+  if(parts[0]==='param'&&cfg.params&&cfg.params[parts[1]])return cfg.params[parts[1]].label;
+  if(parts[0]==='logic')return 'Logic '+parts[1]+':'+parts[2];
+  return outKey;
+}
+
+// --- Diagram positions (client-side, saved via save_positions) ---
+let diagramPositions={}; // key -> {x,y}
+const BLOCK_H=26, BLOCK_GAP=6, COL_PAD=10;
+
+function posKey(type,id){ return type+':'+id; }
+
+function getPos(key){return diagramPositions[key]||null;}
+function setPos(key,x,y){diagramPositions[key]={x,y};}
+
+function autoLayout(){
+  const diagram=document.getElementById('diagram');
+  if(!diagram)return;
+  const W=diagram.clientWidth, H=diagram.clientHeight;
+  if(W<100)return; // tab not visible yet
+  const inputs=cfg.midi_inputs||[];
+  const outputs=getAllOutputs();
+  const logicNodes=cfg.logic_nodes||[];
+
+  // Inputs on left
+  inputs.forEach((inp,i)=>{
+    const k=posKey('input',inp);
+    if(!getPos(k)) setPos(k, COL_PAD, COL_PAD + i*(BLOCK_H+BLOCK_GAP));
+  });
+  // Outputs on right
+  outputs.forEach((out,i)=>{
+    const k=posKey('output',out.key);
+    const p=getPos(k);
+    if(!p||p.x<0) setPos(k, W - 140, COL_PAD + i*(BLOCK_H+BLOCK_GAP));
+  });
+  // Logic in middle
+  logicNodes.forEach((ln,i)=>{
+    const k=posKey('logic',ln.id);
+    const p=getPos(k);
+    if(!p||p.x<0) setPos(k, Math.floor(W/2)-40, COL_PAD + i*(BLOCK_H+BLOCK_GAP+8));
+  });
+}
+
+function buildDiagram(){
+  const inputs=cfg.midi_inputs||[];
+  const routes=cfg.midi_routes||[];
+  const outputs=getAllOutputs();
+  const logicNodes=cfg.logic_nodes||[];
+  const diagram=document.getElementById('diagram');
+  if(!diagram)return;
+
+  // Keep only SVG, remove old blocks
+  diagram.querySelectorAll('.block,.logic-block').forEach(el=>el.remove());
+
+  autoLayout();
+
+  // Create input blocks
+  const aliases=cfg.input_aliases||{};
+  const clockSettings=cfg.clock_settings||{};
+  for(const inp of inputs){
+    const k=posKey('input',inp);
+    const p=getPos(k)||{x:0,y:0};
+    const alias=aliases[inp];
+    const devMatch=inp.match(new RegExp('^dev:(\\\\d+):'));
+    const devBadge=devMatch?'<span class="dev-badge">'+devMatch[1]+'</span>':'';
+    const isClock=inp.endsWith(':clock');
+    let label;
+    if(isClock){
+      const cs=clockSettings[inp]||{};
+      const dv=cs.div||24;
+      const dvLabel=clockDivLabel(dv);
+      label=alias
+        ?'<span class="input-label"><span class="input-alias">'+alias+'</span><span class="input-key">'+devBadge+'CLK '+dvLabel+'</span></span>'
+        :'<span class="input-label"><span class="input-alias">CLK '+dvLabel+'</span><span class="input-key">'+devBadge+'clock</span></span>';
+    } else {
+      label=alias?'<span class="input-label"><span class="input-alias">'+alias+'</span><span class="input-key">'+devBadge+shortKey(inp)+'</span></span>':devBadge+shortKey(inp);
+    }
+    const el=document.createElement('div');
+    el.className='block input-block'+(isClock?' clock-block':'');
+    el.dataset.input=inp;
+    el.innerHTML=label+'<span class="del" data-input-del="'+inp+'">x</span>';
+    el.style.left=p.x+'px';el.style.top=p.y+'px';
+    diagram.appendChild(el);
+  }
+
+  // Create logic blocks
+  for(const ln of logicNodes){
+    const k=posKey('logic',ln.id);
+    const p=getPos(k)||{x:0,y:0};
+    const inA=routes.find(r=>r.output==='logic:'+ln.id+':0');
+    const inB=routes.find(r=>r.output==='logic:'+ln.id+':1');
+    const outs=ln.outputs||[];
+    const el=document.createElement('div');
+    el.className='logic-block';
+    el.dataset.logicId=ln.id;
+    let outsHtml='';
+    for(let oi=0;oi<outs.length;oi++){
+      outsHtml+='<div class="logic-out-port connected" data-logic-out="'+ln.id+'" data-logic-out-idx="'+oi+'">'+getOutputLabel(outs[oi].target)+'</div>';
+    }
+    outsHtml+='<div class="logic-out-port add-out" data-logic-out="'+ln.id+'" data-logic-out-idx="-1">+</div>';
+    el.innerHTML='<div class="logic-ports">'
+      +'<div class="logic-port'+(inA?' connected':'')+'" data-logic-in="'+ln.id+':0">A</div>'
+      +'<div class="logic-port'+(inB?' connected':'')+'" data-logic-in="'+ln.id+':1">B</div>'
+      +'</div>'
+      +'<div class="logic-body"><span class="logic-type">'+ln.type+'</span><span class="logic-window">'+ln.window+'ms</span></div>'
+      +outsHtml
+      +'<span class="del" data-logic-del="'+ln.id+'">x</span>';
+    el.style.left=p.x+'px';el.style.top=p.y+'px';
+    diagram.appendChild(el);
+  }
+
+  // Create output blocks
+  const routedOutputs=new Set(routes.map(r=>r.output));
+  const logicOutputs=new Set();
+  for(const ln of logicNodes)for(const o of(ln.outputs||[]))logicOutputs.add(o.target);
+  for(const out of outputs){
+    const k=posKey('output',out.key);
+    const p=getPos(k)||{x:0,y:0};
+    const hasRoute=routedOutputs.has(out.key)||logicOutputs.has(out.key);
+    const el=document.createElement('div');
+    el.className='block output-block'+(hasRoute?' has-route':'');
+    el.dataset.output=out.key;
+    el.textContent=out.label;
+    el.style.left=p.x+'px';el.style.top=p.y+'px';
+    diagram.appendChild(el);
+  }
+
+  // Wire up events
+  wireEvents(inputs, logicNodes);
+
+  setTimeout(drawRoutes,10);
+}
+
+function wireEvents(inputs, logicNodes){
+  // Delete buttons
+  document.querySelectorAll('[data-input-del]').forEach(el=>{
+    el.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();send({cmd:'midi_input_delete',key:el.dataset.inputDel})});
+  });
+  document.querySelectorAll('[data-logic-del]').forEach(el=>{
+    el.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();send({cmd:'logic_delete',id:parseInt(el.dataset.logicDel)})});
+  });
+
+  // Drag support for all blocks
+  initDrag();
+
+  // Click input block -> start connection (only on pointerup if not dragged)
+  document.querySelectorAll('.input-block').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el._wasDragged)return;
+      if(e.target.classList.contains('del'))return;
+      if(connectingFrom&&connectingFrom.type==='input'&&connectingFrom.key===el.dataset.input){
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='output'||connectingFrom&&connectingFrom.type==='logic-in'){
+        send({cmd:'route_create',input:el.dataset.input,output:connectingFrom.key});
+        connectingFrom=null;clearSelection();return;
+      }
+      connectingFrom={type:'input',key:el.dataset.input};
+      clearSelection();el.classList.add('selected');
+    });
+    el.addEventListener('dblclick',e=>{
+      e.preventDefault();e.stopPropagation();
+      connectingFrom=null;clearSelection();
+      const key=el.dataset.input;
+      if(key.endsWith(':clock'))openClockPopup(key);
+      else openMidiInputPopup(key);
+    });
+  });
+
+  // Click logic node input port (use click so drag can work)
+  document.querySelectorAll('[data-logic-in]').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el.closest('.logic-block')._wasDragged)return;
+      const logicTarget='logic:'+el.dataset.logicIn;
+      if(connectingFrom&&connectingFrom.type==='input'){
+        send({cmd:'route_create',input:connectingFrom.key,output:logicTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='logic-out'){
+        send({cmd:'logic_add_output',id:connectingFrom.lid,target:logicTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      connectingFrom={type:'logic-in',key:logicTarget};
+      clearSelection();el.style.color='#ffaa00';
+    });
+  });
+
+  // Click logic node body (use click so drag can work)
+  document.querySelectorAll('.logic-body').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el.closest('.logic-block')._wasDragged)return;
+      const lid=parseInt(el.parentElement.dataset.logicId);
+      const node=(cfg.logic_nodes||[]).find(n=>n.id===lid);
+      if(node)openLogicPopup(node);
+    });
+  });
+
+  // Click logic output port (use click so drag can work)
+  document.querySelectorAll('[data-logic-out]').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el.closest('.logic-block')._wasDragged)return;
+      const lid=parseInt(el.dataset.logicOut);
+      const oidx=parseInt(el.dataset.logicOutIdx);
+      if(oidx>=0){
+        // Existing output — open condition popup for this specific output
+        const node=(cfg.logic_nodes||[]).find(n=>n.id===lid);
+        if(node&&node.outputs&&node.outputs[oidx])openLogicCondPopup(node,oidx);
+        return;
+      }
+      // "+" button — start connecting
+      if(connectingFrom&&connectingFrom.type==='logic-out'&&connectingFrom.lid===lid){
+        connectingFrom=null;clearSelection();return;
+      }
+      connectingFrom={type:'logic-out',lid:lid};
+      clearSelection();el.style.color='#ffaa00';
+    });
+  });
+
+  // Click output block
+  document.querySelectorAll('.output-block').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el._wasDragged)return;
+      if(connectingFrom&&connectingFrom.type==='output'&&connectingFrom.key===el.dataset.output){
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='input'){
+        send({cmd:'route_create',input:connectingFrom.key,output:el.dataset.output});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='logic-out'){
+        send({cmd:'logic_add_output',id:connectingFrom.lid,target:el.dataset.output});
+        connectingFrom=null;clearSelection();return;
+      }
+      const hasRoutes=getRoutesForOutput(el.dataset.output).length>0;
+      if(!hasRoutes&&(cfg.midi_inputs||[]).length===0){
+        send({cmd:'midi_learn',output:el.dataset.output});
+        return;
+      }
+      connectingFrom={type:'output',key:el.dataset.output};
+      clearSelection();el.classList.add('selected');
+    });
+  });
+}
+
+// --- Drag engine ---
+let dragEl=null, dragStartX=0, dragStartY=0, dragOrigX=0, dragOrigY=0, dragMoved=false, dragTarget=null;
+const DRAG_THRESHOLD=4;
+
+function initDrag(){
+  const diagram=document.getElementById('diagram');
+  diagram.querySelectorAll('.block,.logic-block').forEach(el=>{
+    el._wasDragged=false;
+    el.addEventListener('pointerdown',onDragStart);
+  });
+}
+
+function onDragStart(e){
+  if(e.target.classList.contains('del'))return;
+  const el=e.currentTarget;
+  dragEl=el; dragMoved=false; dragTarget=e.target;
+  dragStartX=e.clientX; dragStartY=e.clientY;
+  dragOrigX=parseInt(el.style.left)||0; dragOrigY=parseInt(el.style.top)||0;
+  el.setPointerCapture(e.pointerId);
+  el.addEventListener('pointermove',onDragMove);
+  el.addEventListener('pointerup',onDragEnd);
+  el.addEventListener('pointercancel',onDragEnd);
+  e.preventDefault();
+}
+
+function onDragMove(e){
+  if(!dragEl)return;
+  const dx=e.clientX-dragStartX, dy=e.clientY-dragStartY;
+  if(!dragMoved && Math.abs(dx)<DRAG_THRESHOLD && Math.abs(dy)<DRAG_THRESHOLD)return;
+  dragMoved=true;
+  dragEl.classList.add('dragging');
+  const diagram=document.getElementById('diagram');
+  const maxX=diagram.clientWidth-dragEl.offsetWidth;
+  const maxY=diagram.clientHeight-dragEl.offsetHeight;
+  const nx=Math.max(0,Math.min(maxX,dragOrigX+dx));
+  const ny=Math.max(0,Math.min(maxY,dragOrigY+dy));
+  dragEl.style.left=nx+'px';
+  dragEl.style.top=ny+'px';
+  drawRoutes();
+}
+
+function onDragEnd(e){
+  if(!dragEl)return;
+  const el=dragEl;
+  const target=dragTarget;
+  el.removeEventListener('pointermove',onDragMove);
+  el.removeEventListener('pointerup',onDragEnd);
+  el.removeEventListener('pointercancel',onDragEnd);
+  el.classList.remove('dragging');
+  if(dragMoved){
+    el._wasDragged=true;
+    setTimeout(()=>{el._wasDragged=false},0);
+    // Save position
+    const x=parseInt(el.style.left)||0, y=parseInt(el.style.top)||0;
+    let key=null;
+    if(el.dataset.input) key=posKey('input',el.dataset.input);
+    else if(el.dataset.logicId) key=posKey('logic',el.dataset.logicId);
+    else if(el.dataset.output) key=posKey('output',el.dataset.output);
+    if(key){setPos(key,x,y);savePositions();}
+    drawRoutes();
+  } else {
+    // No drag — fire synthetic click on original target
+    setTimeout(()=>target.dispatchEvent(new MouseEvent('click',{bubbles:true})),0);
+  }
+  dragEl=null; dragTarget=null;
+}
+
+function savePositions(){
+  send({cmd:'save_positions',positions:diagramPositions});
+}
+
+function clearSelection(){
+  document.querySelectorAll('.block.selected,.logic-block.selected').forEach(b=>b.classList.remove('selected'));
+  document.querySelectorAll('.logic-port,.logic-out-port').forEach(p=>p.style.color='');
+}
+
+let lineClickTimer=null;
+function drawLine(svg,R,fromEl,toEl,color,onClick,onDblClick){
+  const fr=fromEl.getBoundingClientRect();
+  const tr=toEl.getBoundingClientRect();
+  const x1=fr.right-R.left, y1=fr.top+fr.height/2-R.top;
+  const x2=tr.left-R.left, y2=tr.top+tr.height/2-R.top;
+  const dx=Math.abs(x2-x1)*0.45;
+  const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+  path.setAttribute('d','M'+x1+','+y1+' C'+(x1+dx)+','+y1+' '+(x2-dx)+','+y2+' '+x2+','+y2);
+  path.setAttribute('fill','none');path.setAttribute('stroke',color);path.setAttribute('stroke-width','2');
+  path.style.pointerEvents='stroke';path.style.cursor='pointer';
+  if(onClick||onDblClick){
+    path.addEventListener('pointerdown',e=>{
+      e.preventDefault();e.stopPropagation();
+      if(lineClickTimer){clearTimeout(lineClickTimer);lineClickTimer=null;if(onDblClick)onDblClick();return}
+      lineClickTimer=setTimeout(()=>{lineClickTimer=null;if(onClick)onClick()},250);
+    });
+  }
+  svg.appendChild(path);
+  return{x1,y1,x2,y2};
+}
+
+function drawLabel(svg,pts,text,color,onClick){
+  const mx=(pts.x1+pts.x2)/2, my=(pts.y1+pts.y2)/2;
+  const txt=document.createElementNS('http://www.w3.org/2000/svg','text');
+  txt.setAttribute('x',mx);txt.setAttribute('y',my-6);txt.setAttribute('text-anchor','middle');
+  txt.setAttribute('fill',color);txt.setAttribute('font-size','10');txt.setAttribute('font-family','Courier New,monospace');
+  txt.textContent=text;txt.style.pointerEvents='auto';txt.style.cursor='pointer';
+  if(onClick)txt.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();onClick()});
+  svg.appendChild(txt);
+}
+
+function fitDiagramHeight(){
+  const diagram=document.getElementById('diagram');
+  if(!diagram)return;
+  let maxY=300;
+  diagram.querySelectorAll('.block,.logic-block').forEach(el=>{
+    const b=(parseInt(el.style.top)||0)+el.offsetHeight+10;
+    if(b>maxY)maxY=b;
+  });
+  diagram.style.minHeight=maxY+'px';
+}
+
+function drawRoutes(){
+  const svg=document.getElementById('diagram-svg');
+  const diagram=document.getElementById('diagram');
+  if(!svg||!diagram)return;
+  fitDiagramHeight();
+  const R=diagram.getBoundingClientRect();
+  svg.setAttribute('viewBox','0 0 '+R.width+' '+R.height);
+  svg.innerHTML='';
+
+  const routes=cfg.midi_routes||[];
+  const logicNodes=cfg.logic_nodes||[];
+
+  for(const route of routes){
+    const inEl=document.querySelector('[data-input="'+route.input+'"]');
+    if(!inEl)continue;
+    const cond=route.condition||{};
+    const mode=cond.mode||'always';
+    const color=mode==='always'?'#555':mode==='prob'?'#aa66ff':'#66aaff';
+    const rid=route.id;
+    const onClick=()=>openCondPopup(route);
+    const onDbl=()=>send({cmd:'route_delete',id:rid});
+
+    let toEl;
+    if(route.output.startsWith('logic:')){
+      toEl=document.querySelector('[data-logic-in="'+route.output.substring(6)+'"]');
+    } else {
+      toEl=document.querySelector('[data-output="'+route.output+'"]');
+    }
+    if(!toEl)continue;
+    const pts=drawLine(svg,R,inEl,toEl,color,onClick,onDbl);
+
+    // Condition label
+    let label='';
+    if(mode==='prob')label=Math.round((cond.prob||0.5)*100)+'%';
+    else if(mode==='every')label=(cond.every_pos||1)+'/'+(cond.every_total||4);
+    if(label)drawLabel(svg,pts,label,color,onClick);
+  }
+
+  // Logic node outputs -> targets (trigger/toggle/param or another logic input)
+  for(const ln of logicNodes){
+    const outs=ln.outputs||[];
+    for(let oi=0;oi<outs.length;oi++){
+      const outEntry=outs[oi];
+      if(!outEntry.target)continue;
+      const outPortEl=document.querySelector('[data-logic-out="'+ln.id+'"][data-logic-out-idx="'+oi+'"]');
+      if(!outPortEl)continue;
+      let targetEl;
+      if(outEntry.target.startsWith('logic:')){
+        targetEl=document.querySelector('[data-logic-in="'+outEntry.target.substring(6)+'"]');
+      } else {
+        targetEl=document.querySelector('[data-output="'+outEntry.target+'"]');
+      }
+      if(!targetEl)continue;
+      const oc=outEntry.condition||{};
+      const om=oc.mode||'always';
+      const lnColor=om==='always'?'#ff8800':om==='prob'?'#aa66ff':'#66aaff';
+      const lnId=ln.id;
+      const target=outEntry.target;
+      const oiCopy=oi;
+      const onClick=()=>openLogicCondPopup(ln,oiCopy);
+      const onDbl=()=>send({cmd:'logic_remove_output',id:lnId,target:target});
+      const pts=drawLine(svg,R,outPortEl,targetEl,lnColor,onClick,onDbl);
+      let lbl='';
+      if(om==='prob')lbl=Math.round((oc.prob||0.5)*100)+'%';
+      else if(om==='every')lbl=(oc.every_pos||1)+'/'+(oc.every_total||4);
+      if(lbl)drawLabel(svg,pts,lbl,lnColor,onClick);
+    }
+  }
+}
+
+// ---- Route condition popup ----
+function openCondPopup(route){
+  closePopup();
+  const cond=route.condition||{};
+  const mode=cond.mode||'always';
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  popup.innerHTML=`
+    <h3>Route Condition</h3>
+    <div class="cond-row"><label>Mode</label><select id="cp-mode">
+      <option value="always"${mode==='always'?' selected':''}>Always</option>
+      <option value="prob"${mode==='prob'?' selected':''}>Probability</option>
+      <option value="every"${mode==='every'?' selected':''}>Every N</option>
+    </select></div>
+    <div class="cond-row" id="cp-prob-row" style="display:${mode==='prob'?'flex':'none'}">
+      <label>Prob</label><input id="cp-prob" type="number" min="1" max="100" value="${Math.round((cond.prob||0.5)*100)}" style="width:60px"><span style="font-size:11px;color:#666">%</span>
+    </div>
+    <div class="cond-row" id="cp-every-row" style="display:${mode==='every'?'flex':'none'}">
+      <label>Fire on</label><input id="cp-epos" type="number" min="1" max="99" value="${cond.every_pos||1}" style="width:40px">
+      <span style="font-size:11px;color:#666">of</span><input id="cp-etot" type="number" min="2" max="99" value="${cond.every_total||4}" style="width:40px">
+    </div>
+    <div class="cond-btns">
+      <div id="cp-ok">OK</div>
+      <div class="del-btn" id="cp-del">Delete Route</div>
+    </div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('cp-mode').addEventListener('change',()=>{
+    const m=document.getElementById('cp-mode').value;
+    document.getElementById('cp-prob-row').style.display=m==='prob'?'flex':'none';
+    document.getElementById('cp-every-row').style.display=m==='every'?'flex':'none';
+  });
+  document.getElementById('cp-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    const m=document.getElementById('cp-mode').value;
+    send({cmd:'route_set_condition',id:route.id,mode:m,
+      prob:parseInt(document.getElementById('cp-prob').value||50)/100,
+      every_pos:parseInt(document.getElementById('cp-epos').value||1),
+      every_total:parseInt(document.getElementById('cp-etot').value||4)});
+    closePopup();
+  });
+  document.getElementById('cp-del').addEventListener('pointerdown',e=>{
+    e.preventDefault();send({cmd:'route_delete',id:route.id});closePopup();
+  });
+}
+
+// ---- Logic output condition popup ----
+function openLogicCondPopup(node,outIdx){
+  closePopup();
+  const outEntry=(node.outputs||[])[outIdx];
+  if(!outEntry)return;
+  const cond=outEntry.condition||{};
+  const mode=cond.mode||'always';
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  popup.innerHTML=`
+    <h3>Output: ${getOutputLabel(outEntry.target)}</h3>
+    <div class="cond-row"><label>Mode</label><select id="cp-mode">
+      <option value="always"${mode==='always'?' selected':''}>Always</option>
+      <option value="prob"${mode==='prob'?' selected':''}>Probability</option>
+      <option value="every"${mode==='every'?' selected':''}>Every N</option>
+    </select></div>
+    <div class="cond-row" id="cp-prob-row" style="display:${mode==='prob'?'flex':'none'}">
+      <label>Prob</label><input id="cp-prob" type="number" min="1" max="100" value="${Math.round((cond.prob||0.5)*100)}" style="width:60px"><span style="font-size:11px;color:#666">%</span>
+    </div>
+    <div class="cond-row" id="cp-every-row" style="display:${mode==='every'?'flex':'none'}">
+      <label>Fire on</label><input id="cp-epos" type="number" min="1" max="99" value="${cond.every_pos||1}" style="width:40px">
+      <span style="font-size:11px;color:#666">of</span><input id="cp-etot" type="number" min="2" max="99" value="${cond.every_total||4}" style="width:40px">
+    </div>
+    <div class="cond-btns">
+      <div id="cp-ok">OK</div>
+      <div class="del-btn" id="cp-del">Disconnect</div>
+    </div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('cp-mode').addEventListener('change',()=>{
+    const m=document.getElementById('cp-mode').value;
+    document.getElementById('cp-prob-row').style.display=m==='prob'?'flex':'none';
+    document.getElementById('cp-every-row').style.display=m==='every'?'flex':'none';
+  });
+  document.getElementById('cp-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    const m=document.getElementById('cp-mode').value;
+    send({cmd:'logic_set_output_condition',id:node.id,target:outEntry.target,mode:m,
+      prob:parseInt(document.getElementById('cp-prob').value||50)/100,
+      every_pos:parseInt(document.getElementById('cp-epos').value||1),
+      every_total:parseInt(document.getElementById('cp-etot').value||4)});
+    closePopup();
+  });
+  document.getElementById('cp-del').addEventListener('pointerdown',e=>{
+    e.preventDefault();send({cmd:'logic_remove_output',id:node.id,target:outEntry.target});closePopup();
+  });
+}
+
+// ---- Logic node popup ----
+function openLogicPopup(node){
+  closePopup();
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  popup.innerHTML=`
+    <h3>Logic Node</h3>
+    <div class="cond-row"><label>Type</label><select id="lp-type">
+      <option value="AND"${node.type==='AND'?' selected':''}>AND</option>
+      <option value="OR"${node.type==='OR'?' selected':''}>OR</option>
+      <option value="XOR"${node.type==='XOR'?' selected':''}>XOR</option>
+    </select></div>
+    <div class="cond-row"><label>Window</label><input id="lp-window" type="number" min="10" max="5000" value="${node.window||100}" style="width:70px"><span style="font-size:11px;color:#666">ms</span></div>
+    <div class="cond-btns">
+      <div id="lp-ok">OK</div>
+      <div class="del-btn" id="lp-del">Delete</div>
+    </div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('lp-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    send({cmd:'logic_set',id:node.id,
+      type:document.getElementById('lp-type').value,
+      window:parseInt(document.getElementById('lp-window').value||100)});
+    closePopup();
+  });
+  document.getElementById('lp-del').addEventListener('pointerdown',e=>{
+    e.preventDefault();send({cmd:'logic_delete',id:node.id});closePopup();
+  });
+}
+
+function openMidiInputPopup(key){
+  closePopup();
+  const alias=(cfg.input_aliases||{})[key]||'';
+  // Parse key: dev:X:chY:note:Z or dev:X:chY:cc:Z
+  const m=key.match(new RegExp('^dev:(\\\\d+):ch(\\\\d+):(note|cc):(\\\\d+)$'));
+  const dev=m?m[1]:'1', ch=m?parseInt(m[2]):'0', tp=m?m[3]:'note', num=m?m[4]:'36';
+  const chDisplay=parseInt(ch)+1;
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  popup.innerHTML=`
+    <h3>MIDI Input</h3>
+    <div class="cond-row"><label>Alias</label><input id="mie-alias" type="text" value="${alias}" placeholder="${tp}:${num}" style="width:80px"></div>
+    <div class="cond-row"><label>Device</label><input id="mie-dev" type="number" min="1" max="99" value="${dev}" style="width:50px"></div>
+    <div class="cond-row"><label>Channel</label><input id="mie-ch" type="number" min="1" max="16" value="${chDisplay}" style="width:50px"></div>
+    <div class="cond-row"><label>Type</label><select id="mie-type"><option value="note"${tp==='note'?' selected':''}>Note</option><option value="cc"${tp==='cc'?' selected':''}>CC</option></select></div>
+    <div class="cond-row"><label>Number</label><input id="mie-num" type="number" min="0" max="127" value="${num}" style="width:50px"></div>
+    <div class="cond-btns"><div id="mie-ok">OK</div></div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('mie-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    const nDev=document.getElementById('mie-dev').value;
+    const nCh=parseInt(document.getElementById('mie-ch').value)-1;
+    const nTp=document.getElementById('mie-type').value;
+    const nNum=document.getElementById('mie-num').value;
+    const newKey='dev:'+nDev+':ch'+nCh+':'+nTp+':'+nNum;
+    const al=document.getElementById('mie-alias').value.trim();
+    if(newKey!==key)send({cmd:'midi_input_edit',old_key:key,new_key:newKey});
+    send({cmd:'set_input_alias',key:newKey!==key?newKey:key,alias:al});
+    closePopup();
+  });
+}
+
+function openClockPopup(key){
+  closePopup();
+  const cs=(cfg.clock_settings||{})[key]||{};
+  const curDiv=cs.div||24;
+  const alias=(cfg.input_aliases||{})[key]||'';
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  popup.innerHTML=`
+    <h3>MIDI Clock</h3>
+    <div class="cond-row"><label>Alias</label><input id="clk-alias" type="text" value="${alias}" placeholder="CLK" style="width:80px"></div>
+    <div class="cond-row"><label>Beat div</label><select id="clk-div">
+      <option value="96"${curDiv===96?' selected':''}>1/4 beat</option>
+      <option value="48"${curDiv===48?' selected':''}>1/2 beat</option>
+      <option value="24"${curDiv===24?' selected':''}>1 beat</option>
+      <option value="12"${curDiv===12?' selected':''}>2x</option>
+      <option value="6"${curDiv===6?' selected':''}>4x</option>
+      <option value="3"${curDiv===3?' selected':''}>8x</option>
+    </select></div>
+    <div class="cond-btns"><div id="clk-ok">OK</div></div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('clk-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    const dv=parseInt(document.getElementById('clk-div').value)||24;
+    const al=document.getElementById('clk-alias').value.trim();
+    send({cmd:'set_clock_div',key:key,div:dv});
+    send({cmd:'set_input_alias',key:key,alias:al});
+    closePopup();
+  });
+}
+
+function closePopup(){
+  const o=document.getElementById('popup-overlay');if(o)o.remove();
+  const p=document.getElementById('popup-box');if(p)p.remove();
+}
+
+// ---- Init ----
+document.getElementById('midi-add-btn').addEventListener('pointerdown',e=>{e.preventDefault();const sel=document.getElementById('midi-port-sel');if(sel.value)send({cmd:'midi_add_device',port:sel.value})});
 document.getElementById('save-btn').addEventListener('pointerdown',e=>{e.preventDefault();send({cmd:'save_config'})});
 document.getElementById('load-btn').addEventListener('pointerdown',e=>{e.preventDefault();send({cmd:'load_config'})});
+document.getElementById('learn-input-btn').addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  if(learnMode){send({cmd:'midi_learn_cancel'});learnMode=false;e.target.classList.remove('waiting');document.getElementById('learn-status').textContent='';return}
+  // Show device picker popup
+  openLearnPopup();
+});
+function openLearnPopup(){
+  closePopup();
+  const devices=cfg.midi_devices||[];
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  let devOpts='<option value="">All devices</option>';
+  for(const d of devices)devOpts+='<option value="'+d.index+'">Dev '+d.index+' ('+d.port+')</option>';
+  popup.innerHTML=`
+    <h3>Learn MIDI Input</h3>
+    <div class="cond-row"><label>Device</label><select id="lrn-dev">${devOpts}</select></div>
+    <div class="cond-btns"><div id="lrn-go">Start Learn</div></div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('lrn-go').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    const dv=document.getElementById('lrn-dev').value;
+    send({cmd:'midi_learn',device:dv?parseInt(dv):null});
+    closePopup();
+  });
+}
+document.getElementById('add-manual-btn').addEventListener('pointerdown',e=>{
+  e.preventDefault();openManualInputPopup();
+});
+function openManualInputPopup(){
+  closePopup();
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  popup.innerHTML=`
+    <h3>Add MIDI Input</h3>
+    <div class="cond-row"><label>Device</label><input id="mi-dev" type="number" min="1" max="99" value="1" style="width:50px"></div>
+    <div class="cond-row"><label>Type</label><select id="mi-type"><option value="note">Note</option><option value="cc">CC</option><option value="clock">Clock</option></select></div>
+    <div class="cond-row" id="mi-ch-row"><label>Channel</label><input id="mi-ch" type="number" min="1" max="16" value="1" style="width:50px"></div>
+    <div class="cond-row" id="mi-num-row"><label>Number</label><input id="mi-num" type="number" min="0" max="127" value="36" style="width:50px"></div>
+    <div class="cond-row" id="mi-div-row" style="display:none"><label>Beat div</label><select id="mi-div">
+      <option value="96">1/4 beat</option><option value="48">1/2 beat</option>
+      <option value="24" selected>1 beat</option><option value="12">2x</option>
+      <option value="6">4x</option><option value="3">8x</option>
+    </select></div>
+    <div class="cond-btns"><div id="mi-ok">Add</div></div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('mi-type').addEventListener('change',()=>{
+    const isClock=document.getElementById('mi-type').value==='clock';
+    document.getElementById('mi-ch-row').style.display=isClock?'none':'flex';
+    document.getElementById('mi-num-row').style.display=isClock?'none':'flex';
+    document.getElementById('mi-div-row').style.display=isClock?'flex':'none';
+  });
+  document.getElementById('mi-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    const dev=document.getElementById('mi-dev').value;
+    const tp=document.getElementById('mi-type').value;
+    if(tp==='clock'){
+      const key='dev:'+dev+':clock';
+      const div=parseInt(document.getElementById('mi-div').value)||24;
+      send({cmd:'midi_input_add',key:key});
+      send({cmd:'set_clock_div',key:key,div:div});
+    } else {
+      const ch=parseInt(document.getElementById('mi-ch').value)-1;
+      const num=document.getElementById('mi-num').value;
+      const key='dev:'+dev+':ch'+ch+':'+tp+':'+num;
+      send({cmd:'midi_input_add',key:key});
+    }
+    closePopup();
+  });
+}
+document.getElementById('add-logic-btn').addEventListener('pointerdown',e=>{
+  e.preventDefault();send({cmd:'logic_create',type:'AND'});
+});
+window.addEventListener('resize',()=>{autoLayout();buildDiagram();});
 connect();
 
 // Keyboard shortcuts
 document.addEventListener('keydown',e=>{
   if(e.repeat)return;
+  if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
   const triggerKeys={
     '1':'pulse','2':'flash','3':'quake',
     '4':'tear','5':'corrupt','6':'displace',
     '7':'noise','8':'edgepulse','9':'orbs','0':'rays'
-  };
-  const toggleKeys={
   };
   if(e.key==='Tab'){
     e.preventDefault();
@@ -1502,18 +2756,14 @@ document.addEventListener('keydown',e=>{
     document.querySelectorAll('[data-scene]').forEach(b=>b.classList.toggle('on',b.dataset.scene===cfg.scene));
     return;
   }
+  if(e.key==='Escape'){
+    if(learnMode){send({cmd:'midi_learn_cancel'});learnMode=false}
+    if(connectingFrom){connectingFrom=null;clearSelection()}
+    closePopup();return;
+  }
   if(triggerKeys[e.key]){
     send({cmd:'fire_trigger',name:triggerKeys[e.key]});
     flashBtn(triggerKeys[e.key]);
-  }
-  if(toggleKeys[e.key]){
-    const n=toggleKeys[e.key];
-    const el=document.getElementById('tog-'+n);
-    if(el){
-      const on=!el.classList.contains('on');
-      el.classList.toggle('on',on);
-      send({cmd:'set_toggle',name:n,value:on});
-    }
   }
 });
 </script>
@@ -1530,13 +2780,23 @@ def main():
         try:
             with open("midi_visual_config.json") as f:
                 saved = json.load(f)
+            saved = migrate_config(saved)
             for k, v in saved.get("params", {}).items():
                 if k in config["params"]: config["params"][k]["value"] = v
             for k, v in saved.get("toggles", {}).items():
                 if k in config["toggles"]: config["toggles"][k]["value"] = v
-            config["midi_map"] = saved.get("midi_map", {})
+            config["midi_routes"] = saved.get("midi_routes", [])
+            config["midi_inputs"] = saved.get("midi_inputs", [])
+            config["next_route_id"] = saved.get("next_route_id", 1)
+            config["logic_nodes"] = saved.get("logic_nodes", [])
+            config["next_logic_id"] = saved.get("next_logic_id", 1)
+            config["midi_devices"] = saved.get("midi_devices", [])
+            config["diagram_positions"] = saved.get("diagram_positions", {})
+            config["input_aliases"] = saved.get("input_aliases", {})
+            config["clock_settings"] = saved.get("clock_settings", {})
             s = saved.get("scene", "clouds")
             if s in SCENES: config["scene"] = s
+            rebuild_route_index()
             print("Loaded config.")
         except Exception as e:
             print(f"Config error: {e}")
