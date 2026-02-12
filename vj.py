@@ -24,7 +24,9 @@ DISPLAY = {
     "height": 720,
     "fullscreen": False,
     "fps": 60,
+    "display": 0,
 }
+display_change_pending = False
 
 # ============================================================
 # CONFIG
@@ -56,10 +58,10 @@ DEFAULT_CONFIG = {
         "edgepulse": {"label": "◈ Edge Pulse", "decay": 0.90, "value": 0.0},
         "orbs":      {"label": "✦ Orbs",       "decay": 0.96, "value": 0.0},
         "rays":      {"label": "☀ Rays",       "decay": 0.93, "value": 0.0},
+        "slow":      {"label": "◷ Slow",       "decay": 0.92, "value": 0.0},
+        "wireframe": {"label": "⬡ Wire",       "decay": 0.90, "value": 0.0},
     },
-    "toggles": {
-        "slow":     {"label": "◷ Slow",      "value": False},
-    },
+    "toggles": {},
     "midi_routes": [],
     "midi_inputs": [],
     "next_route_id": 1,
@@ -80,17 +82,50 @@ midi_learn_target = None  # {"output": "trigger:pulse"} or None (learn input onl
 midi_learn_device = None  # None = all devices, int = specific device index
 midi_counters = {}  # runtime hit counters per route id
 midi_route_index = {}  # midi_key -> [route, ...]
+midi_range_routes = []  # [{"prefix":..., "low":int, "high":int, "key":str, "routes":[...]}]
 logic_fire_times = {}  # (node_id, slot) -> timestamp
 midi_clock_ticks = {}  # device_index -> tick count
+gate_states = {}  # route_id -> value (0.0-1.0)
+trigger_gate_levels = {}  # trigger_name -> max gate value
 
 def rebuild_route_index():
-    global midi_route_index
+    global midi_route_index, midi_range_routes
     midi_route_index = {}
+    midi_range_routes = []
+    range_map = {}  # prefix+low+high -> entry
     for route in config.get("midi_routes", []):
         key = route["input"]
-        if key not in midi_route_index:
-            midi_route_index[key] = []
-        midi_route_index[key].append(route)
+        parts = key.rsplit(":", 1)
+        last = parts[-1] if len(parts) > 1 else ""
+        if "-" in last and not key.endswith(":clock"):
+            try:
+                low, high = last.split("-", 1)
+                low, high = int(low), int(high)
+                prefix = parts[0]
+                rk = f"{prefix}:{low}-{high}"
+                if rk not in range_map:
+                    entry = {"prefix": prefix, "low": low, "high": high, "key": key, "routes": []}
+                    range_map[rk] = entry
+                    midi_range_routes.append(entry)
+                range_map[rk]["routes"].append(route)
+            except ValueError:
+                midi_route_index.setdefault(key, []).append(route)
+        else:
+            midi_route_index.setdefault(key, []).append(route)
+
+def recalc_gate_levels():
+    global trigger_gate_levels
+    levels = {}
+    for rid, val in gate_states.items():
+        for route in config.get("midi_routes", []):
+            if route["id"] == rid:
+                output = route["output"]
+                otype, otarget = output.split(":", 1)
+                if otype == "trigger" and otarget in config["triggers"]:
+                    if otarget not in levels or val > levels[otarget]:
+                        levels[otarget] = val
+                break
+    trigger_gate_levels = levels
 
 def fire_logic_input(node_id, slot, visited):
     """Fire a logic node input slot and evaluate. Supports chaining with cycle prevention."""
@@ -138,9 +173,6 @@ def fire_logic_input(node_id, slot, visited):
                     if lo_type == "trigger" and lo_target in config["triggers"]:
                         config["triggers"][lo_target]["value"] = 1.0
                         broadcast_sync({"type": "trigger_fire", "name": lo_target})
-                    elif lo_type == "toggle" and lo_target in config["toggles"]:
-                        config["toggles"][lo_target]["value"] = not config["toggles"][lo_target]["value"]
-                        broadcast_sync({"type": "toggle", "name": lo_target, "value": config["toggles"][lo_target]["value"]})
                     elif lo_type == "logic":
                         parts = lo_target.split(":")
                         fire_logic_input(int(parts[0]), int(parts[1]), set(visited))
@@ -176,6 +208,22 @@ def migrate_config(saved):
         saved["midi_routes"] = routes
         saved["midi_inputs"] = list(inputs)
         saved["next_route_id"] = rid
+    # Migrate routes: add mode if missing, convert toggle routes to trigger
+    for r in saved.get("midi_routes", []):
+        if "mode" not in r:
+            r["mode"] = "trigger"
+        if r.get("output", "").startswith("toggle:"):
+            r["output"] = "trigger:" + r["output"].split(":", 1)[1]
+    # Migrate old toggle values to trigger values
+    for tname in ("slow", "wireframe"):
+        if tname in saved.get("toggles", {}):
+            val = saved["toggles"].pop(tname)
+            # Don't need to set trigger value - it starts at 0
+    # Migrate logic node outputs: toggle -> trigger
+    for ln in saved.get("logic_nodes", []):
+        for o in ln.get("outputs", []):
+            if o.get("target", "").startswith("toggle:"):
+                o["target"] = "trigger:" + o["target"].split(":", 1)[1]
     # Migrate logic nodes: old single output -> outputs array
     for ln in saved.get("logic_nodes", []):
         if "output" in ln and "outputs" not in ln:
@@ -1133,14 +1181,39 @@ class RenderEngine:
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self):
+        global display_change_pending
         pygame.init()
-        info = pygame.display.Info()
-        w = DISPLAY["width"] or info.current_w
-        h = DISPLAY["height"] or info.current_h
-        flags = DOUBLEBUF | OPENGL
-        if DISPLAY["fullscreen"]:
-            flags |= FULLSCREEN
-        screen = pygame.display.set_mode((w, h), flags)
+        # Enumerate displays and modes
+        num_disp = 1
+        try:
+            num_disp = pygame.display.get_num_displays()
+        except Exception:
+            pass
+        modes = pygame.display.list_modes()
+        DISPLAY["modes"] = [[m[0], m[1]] for m in modes] if modes else [[1280, 720]]
+        DISPLAY["num_displays"] = num_disp
+
+        def create_window():
+            nonlocal w, h
+            info = pygame.display.Info()
+            w = DISPLAY["width"] or info.current_w
+            h = DISPLAY["height"] or info.current_h
+            flags = DOUBLEBUF | OPENGL
+            disp_idx = DISPLAY.get("display", 0)
+            if DISPLAY["fullscreen"]:
+                flags |= FULLSCREEN
+            os.environ['SDL_VIDEO_WINDOW_POS'] = ''
+            if disp_idx > 0:
+                try:
+                    sizes = pygame.display.get_desktop_sizes()
+                    x_offset = sum(s[0] for s in sizes[:disp_idx])
+                    os.environ['SDL_VIDEO_WINDOW_POS'] = f'{x_offset},0'
+                except Exception:
+                    pass
+            return pygame.display.set_mode((w, h), flags)
+
+        w, h = 0, 0
+        screen = create_window()
 
         ctx = moderngl.create_context()
 
@@ -1171,10 +1244,33 @@ class RenderEngine:
         prog = progs[active_scene]
         vao = vaos[active_scene]
 
-        # Blit shader for upscaling low-res FBO
+        # Blit shader for upscaling low-res FBO + wireframe post-processing
         blit_prog = ctx.program(
             vertex_shader='#version 330\nin vec2 in_pos;out vec2 uv;void main(){uv=in_pos*0.5+0.5;gl_Position=vec4(in_pos,0,1);}',
-            fragment_shader='#version 330\nuniform sampler2D tex;in vec2 uv;out vec4 f;void main(){f=texture(tex,uv);}',
+            fragment_shader="""#version 330
+uniform sampler2D tex;
+uniform float wireframe;
+in vec2 uv;
+out vec4 f;
+void main(){
+    vec4 c=texture(tex,uv);
+    if(wireframe>0.01){
+        vec2 ts=1.0/textureSize(tex,0);
+        float tl=dot(texture(tex,uv+vec2(-ts.x,ts.y)).rgb,vec3(.299,.587,.114));
+        float t=dot(texture(tex,uv+vec2(0,ts.y)).rgb,vec3(.299,.587,.114));
+        float tr=dot(texture(tex,uv+vec2(ts.x,ts.y)).rgb,vec3(.299,.587,.114));
+        float l=dot(texture(tex,uv+vec2(-ts.x,0)).rgb,vec3(.299,.587,.114));
+        float r=dot(texture(tex,uv+vec2(ts.x,0)).rgb,vec3(.299,.587,.114));
+        float bl=dot(texture(tex,uv+vec2(-ts.x,-ts.y)).rgb,vec3(.299,.587,.114));
+        float b=dot(texture(tex,uv+vec2(0,-ts.y)).rgb,vec3(.299,.587,.114));
+        float br=dot(texture(tex,uv+vec2(ts.x,-ts.y)).rgb,vec3(.299,.587,.114));
+        float gx=tl+2.0*l+bl-tr-2.0*r-br;
+        float gy=tl+2.0*t+tr-bl-2.0*b-br;
+        float edge=clamp(sqrt(gx*gx+gy*gy)*3.0,0.0,1.0);
+        c.rgb=mix(c.rgb,c.rgb*edge*3.0,wireframe);
+    }
+    f=c;
+}""",
         )
         blit_vao = ctx.simple_vertex_array(blit_prog, vbo, 'in_pos')
 
@@ -1217,6 +1313,16 @@ class RenderEngine:
                     self.running = False
                     break
 
+            # Handle display change
+            if display_change_pending:
+                display_change_pending = False
+                try:
+                    screen = create_window()
+                    current_scale = -1.0  # force FBO rebuild
+                    print(f"Display: {w}x{h} fs={DISPLAY['fullscreen']} disp={DISPLAY.get('display',0)}")
+                except Exception as e:
+                    print(f"Display change error: {e}")
+
             now = time.time()
             dt = now - self.last_time
             self.last_time = now
@@ -1236,13 +1342,18 @@ class RenderEngine:
                 rebuild_fbo(q)
 
             spd = p["speed"]["value"]
-            slow = 1.0 if config["toggles"]["slow"]["value"] else 0.0
-            speed_mul = 0.15 if slow > 0 else (0.1 + spd * 1.2)
+            slow_val = config["triggers"]["slow"]["value"]
+            normal_speed = 0.1 + spd * 1.2
+            speed_mul = normal_speed * (1.0 - slow_val) + 0.15 * slow_val
             self.t += dt * speed_mul
 
             # decay triggers
             for name, trig in config["triggers"].items():
                 trig["value"] *= trig["decay"]
+            # Apply gate levels (hold trigger value while gate is active)
+            for tname, level in trigger_gate_levels.items():
+                if tname in config["triggers"] and config["triggers"][tname]["value"] < level:
+                    config["triggers"][tname]["value"] = level
 
             # set uniforms
             su('t', self.t)
@@ -1272,6 +1383,8 @@ class RenderEngine:
             ctx.screen.use()
             ctx.viewport = (0, 0, w, h)
             fbo_tex.use(location=0)
+            try: blit_prog['wireframe'].value = config["triggers"]["wireframe"]["value"]
+            except KeyError: pass
             blit_vao.render(moderngl.TRIANGLE_STRIP)
             pygame.display.flip()
             clock.tick(DISPLAY["fps"])
@@ -1329,11 +1442,13 @@ class MidiEngine:
             try:
                 for msg in port.iter_pending():
                     if msg.type == 'stop':
-                        # Clear counters for routes belonging to this device
+                        # Clear counters and gate states for routes belonging to this device
                         prefix = f"dev:{idx}:"
                         for route in config.get("midi_routes", []):
                             if route["input"].startswith(prefix):
                                 midi_counters.pop(route["id"], None)
+                                gate_states.pop(route["id"], None)
+                        recalc_gate_levels()
                         midi_clock_ticks.pop(idx, None)
                         continue
 
@@ -1368,9 +1483,6 @@ class MidiEngine:
                                     if otype == "trigger" and otarget in config["triggers"]:
                                         config["triggers"][otarget]["value"] = 1.0
                                         broadcast_sync({"type": "trigger_fire", "name": otarget})
-                                    elif otype == "toggle" and otarget in config["toggles"]:
-                                        config["toggles"][otarget]["value"] = not config["toggles"][otarget]["value"]
-                                        broadcast_sync({"type": "toggle", "name": otarget, "value": config["toggles"][otarget]["value"]})
                                     elif otype == "logic":
                                         parts = otarget.split(":")
                                         fire_logic_input(int(parts[0]), int(parts[1]), set())
@@ -1379,23 +1491,30 @@ class MidiEngine:
 
                     midi_key = None
                     midi_value = 0
+                    midi_num = None
+                    is_note_off = False
                     if msg.type == 'note_on' and msg.velocity > 0:
                         midi_key = f"dev:{idx}:ch{msg.channel}:note:{msg.note}"
                         midi_value = msg.velocity / 127.0
+                        midi_num = msg.note
+                    elif msg.type == 'note_off' or (msg.type == 'note_on' and msg.velocity == 0):
+                        midi_key = f"dev:{idx}:ch{msg.channel}:note:{msg.note}"
+                        midi_value = 0
+                        midi_num = msg.note
+                        is_note_off = True
                     elif msg.type == 'control_change':
                         midi_key = f"dev:{idx}:ch{msg.channel}:cc:{msg.control}"
                         midi_value = msg.value / 127.0
+                        midi_num = msg.control
                     if midi_key is None:
                         continue
 
-                    if midi_learn_mode:
-                        # Check device filter
+                    # Learn mode - only on note-on and CC
+                    if midi_learn_mode and not is_note_off:
                         if midi_learn_device is not None and midi_learn_device != idx:
                             continue
-                        # Add input if new
                         if midi_key not in config.get("midi_inputs", []):
                             config.setdefault("midi_inputs", []).append(midi_key)
-                        # If a target output was specified, auto-create route (skip if duplicate)
                         if midi_learn_target:
                             out = midi_learn_target["output"]
                             dup = any(r["input"] == midi_key and r["output"] == out for r in config.get("midi_routes", []))
@@ -1403,7 +1522,7 @@ class MidiEngine:
                                 rid = config.get("next_route_id", 1)
                                 route = {
                                     "id": rid, "input": midi_key,
-                                    "output": out,
+                                    "output": out, "mode": "trigger",
                                     "condition": {"mode": "always", "prob": 0.5, "every_pos": 1, "every_total": 4}
                                 }
                                 config.setdefault("midi_routes", []).append(route)
@@ -1416,14 +1535,45 @@ class MidiEngine:
                         broadcast_sync({"type": "config", "config": get_client_config()})
                         continue
 
-                    routes = midi_route_index.get(midi_key, [])
-                    for route in routes:
+                    # Find matching routes: exact + range
+                    all_routes = [(r, None) for r in midi_route_index.get(midi_key, [])]
+                    if midi_num is not None:
+                        prefix = midi_key.rsplit(":", 1)[0]
+                        for rr in midi_range_routes:
+                            if rr["prefix"] == prefix and rr["low"] <= midi_num <= rr["high"]:
+                                for r in rr["routes"]:
+                                    all_routes.append((r, rr))
+
+                    activity_keys = set()
+                    activity_keys.add(midi_key)
+
+                    for route, range_info in all_routes:
+                        if range_info:
+                            activity_keys.add(range_info["key"])
+                        rmode = route.get("mode", "trigger")
+
+                        # Note-off / CC value=0 in gate mode → release
+                        is_release = is_note_off or (rmode == "gate" and midi_value == 0)
+                        if is_release and rmode == "gate":
+                            gate_states.pop(route["id"], None)
+                            recalc_gate_levels()
+                            output = route["output"]
+                            otype, otarget = output.split(":", 1)
+                            if otype == "param" and otarget in config["params"]:
+                                p = config["params"][otarget]
+                                p["value"] = p["min"]
+                                broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
+                            continue
+                        if is_note_off:
+                            continue
+
+                        # Condition check
                         cond = route.get("condition", {})
-                        mode = cond.get("mode", "always")
+                        cmode = cond.get("mode", "always")
                         should_fire = True
-                        if mode == "prob":
+                        if cmode == "prob":
                             should_fire = random.random() < cond.get("prob", 1.0)
-                        elif mode == "every":
+                        elif cmode == "every":
                             counter_key = route["id"]
                             midi_counters[counter_key] = midi_counters.get(counter_key, 0) + 1
                             pos = cond.get("every_pos", 1)
@@ -1432,25 +1582,36 @@ class MidiEngine:
                             if midi_counters[counter_key] >= total:
                                 midi_counters[counter_key] = 0
 
+                        # Calculate mapped value
+                        mapped = midi_value
+                        if rmode == "value" and range_info and ":note:" in midi_key:
+                            low, high = range_info["low"], range_info["high"]
+                            mapped = (midi_num - low) / max(1, high - low)
+
                         output = route["output"]
                         otype, otarget = output.split(":", 1)
+
+                        # Gate on
+                        if rmode == "gate" and should_fire:
+                            gate_states[route["id"]] = mapped
+                            recalc_gate_levels()
+
                         if should_fire:
                             if otype == "trigger" and otarget in config["triggers"]:
-                                config["triggers"][otarget]["value"] = 1.0
+                                config["triggers"][otarget]["value"] = mapped
                                 broadcast_sync({"type": "trigger_fire", "name": otarget})
-                            elif otype == "toggle" and otarget in config["toggles"]:
-                                config["toggles"][otarget]["value"] = not config["toggles"][otarget]["value"]
-                                broadcast_sync({"type": "toggle", "name": otarget, "value": config["toggles"][otarget]["value"]})
                             elif otype == "logic":
-                                # otarget = "NODE_ID:SLOT"
                                 parts = otarget.split(":")
-                                node_id, slot = int(parts[0]), int(parts[1])
-                                fire_logic_input(node_id, slot, set())
+                                fire_logic_input(int(parts[0]), int(parts[1]), set())
+                        # Params: trigger mode always updates (backward compat), others check condition
                         if otype == "param" and otarget in config["params"]:
-                            p = config["params"][otarget]
-                            p["value"] = p["min"] + midi_value * (p["max"] - p["min"])
-                            broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
-                    broadcast_sync({"type": "midi_activity", "key": midi_key, "value": midi_value})
+                            if rmode == "trigger" or should_fire:
+                                p = config["params"][otarget]
+                                p["value"] = p["min"] + mapped * (p["max"] - p["min"])
+                                broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
+
+                    for ak in activity_keys:
+                        broadcast_sync({"type": "midi_activity", "key": ak, "value": midi_value})
             except Exception:
                 break
             time.sleep(0.005)
@@ -1474,7 +1635,6 @@ def get_client_config():
         "params": {k: {"value": v["value"], "min": v["min"], "max": v["max"], "label": v["label"]}
                    for k, v in config["params"].items()},
         "triggers": {k: {"label": v["label"]} for k, v in config["triggers"].items()},
-        "toggles": {k: {"label": v["label"], "value": v["value"]} for k, v in config["toggles"].items()},
         "midi_routes": config.get("midi_routes", []),
         "midi_inputs": config.get("midi_inputs", []),
         "logic_nodes": config.get("logic_nodes", []),
@@ -1483,6 +1643,14 @@ def get_client_config():
         "diagram_positions": config.get("diagram_positions", {}),
         "input_aliases": config.get("input_aliases", {}),
         "clock_settings": config.get("clock_settings", {}),
+        "display": {
+            "width": DISPLAY["width"],
+            "height": DISPLAY["height"],
+            "fullscreen": DISPLAY["fullscreen"],
+            "display_index": DISPLAY.get("display", 0),
+            "modes": DISPLAY.get("modes", []),
+            "num_displays": DISPLAY.get("num_displays", 1),
+        },
     }
 
 @app.get("/")
@@ -1491,7 +1659,7 @@ async def index():
 
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
-    global midi_learn_mode, midi_learn_target, midi_learn_device
+    global midi_learn_mode, midi_learn_target, midi_learn_device, display_change_pending
     await ws.accept()
     connected_ws.add(ws)
     try:
@@ -1512,10 +1680,14 @@ async def websocket_endpoint(ws: WebSocket):
                 name = data["name"]
                 if name in config["triggers"]:
                     config["triggers"][name]["value"] = 1.0
-            elif cmd == "set_toggle":
-                name = data["name"]
-                if name in config["toggles"]:
-                    config["toggles"][name]["value"] = bool(data["value"])
+            elif cmd == "set_display":
+                global display_change_pending
+                if "width" in data: DISPLAY["width"] = int(data["width"])
+                if "height" in data: DISPLAY["height"] = int(data["height"])
+                if "fullscreen" in data: DISPLAY["fullscreen"] = bool(data["fullscreen"])
+                if "display" in data: DISPLAY["display"] = int(data["display"])
+                display_change_pending = True
+                broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "midi_learn":
                 # output is optional - if absent, just learn input
                 output = data.get("output")  # e.g. "trigger:pulse"
@@ -1568,6 +1740,7 @@ async def websocket_endpoint(ws: WebSocket):
                     rid = config.get("next_route_id", 1)
                     route = {
                         "id": rid, "input": inp, "output": output,
+                        "mode": data.get("mode", "trigger"),
                         "condition": {"mode": "always", "prob": 0.5, "every_pos": 1, "every_total": 4}
                     }
                     config.setdefault("midi_routes", []).append(route)
@@ -1578,6 +1751,8 @@ async def websocket_endpoint(ws: WebSocket):
                 rid = int(data["id"])
                 config["midi_routes"] = [r for r in config.get("midi_routes", []) if r["id"] != rid]
                 midi_counters.pop(rid, None)
+                gate_states.pop(rid, None)
+                recalc_gate_levels()
                 rebuild_route_index()
                 broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "route_set_condition":
@@ -1591,6 +1766,12 @@ async def websocket_endpoint(ws: WebSocket):
                             "every_total": int(data.get("every_total", 4)),
                         }
                         midi_counters.pop(rid, None)
+                        if "route_mode" in data:
+                            old_rm = r.get("mode", "trigger")
+                            r["mode"] = data["route_mode"]
+                            if old_rm == "gate" and r["mode"] != "gate":
+                                gate_states.pop(rid, None)
+                                recalc_gate_levels()
                         break
                 broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "midi_input_delete":
@@ -1602,6 +1783,8 @@ async def websocket_endpoint(ws: WebSocket):
                 config["midi_routes"] = [r for r in config.get("midi_routes", []) if r["input"] != key]
                 for rid in removed_ids:
                     midi_counters.pop(rid, None)
+                    gate_states.pop(rid, None)
+                recalc_gate_levels()
                 # Clean up clock settings and aliases
                 config.get("clock_settings", {}).pop(key, None)
                 config.get("input_aliases", {}).pop(key, None)
@@ -1706,7 +1889,6 @@ async def websocket_endpoint(ws: WebSocket):
                 with open("midi_visual_config.json", "w") as f:
                     json.dump({"scene": config.get("scene", "clouds"),
                                "params": {k: v["value"] for k, v in config["params"].items()},
-                               "toggles": {k: v["value"] for k, v in config["toggles"].items()},
                                "midi_routes": config.get("midi_routes", []),
                                "midi_inputs": config.get("midi_inputs", []),
                                "next_route_id": config.get("next_route_id", 1),
@@ -1715,8 +1897,34 @@ async def websocket_endpoint(ws: WebSocket):
                                "midi_devices": config.get("midi_devices", []),
                                "diagram_positions": config.get("diagram_positions", {}),
                                "input_aliases": config.get("input_aliases", {}),
-                               "clock_settings": config.get("clock_settings", {})}, f, indent=2)
+                               "clock_settings": config.get("clock_settings", {}),
+                               "display_settings": {"width": DISPLAY["width"], "height": DISPLAY["height"],
+                                   "fullscreen": DISPLAY["fullscreen"], "display": DISPLAY.get("display", 0)}}, f, indent=2)
                 await ws.send_text(json.dumps({"type": "saved"}))
+            elif cmd == "import_config":
+                saved = migrate_config(data.get("config", {}))
+                for k, v in saved.get("params", {}).items():
+                    if k in config["params"]: config["params"][k]["value"] = v
+                config["midi_routes"] = saved.get("midi_routes", [])
+                config["midi_inputs"] = saved.get("midi_inputs", [])
+                config["next_route_id"] = saved.get("next_route_id", 1)
+                config["logic_nodes"] = saved.get("logic_nodes", [])
+                config["next_logic_id"] = saved.get("next_logic_id", 1)
+                config["midi_devices"] = saved.get("midi_devices", [])
+                config["diagram_positions"] = saved.get("diagram_positions", {})
+                config["input_aliases"] = saved.get("input_aliases", {})
+                config["clock_settings"] = saved.get("clock_settings", {})
+                ds = saved.get("display_settings", {})
+                if ds:
+                    if "width" in ds: DISPLAY["width"] = ds["width"]
+                    if "height" in ds: DISPLAY["height"] = ds["height"]
+                    if "fullscreen" in ds: DISPLAY["fullscreen"] = ds["fullscreen"]
+                    if "display" in ds: DISPLAY["display"] = ds["display"]
+                    display_change_pending = True
+                s = saved.get("scene", "clouds")
+                if s in SCENES: config["scene"] = s
+                rebuild_route_index()
+                broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "load_config":
                 if os.path.exists("midi_visual_config.json"):
                     with open("midi_visual_config.json") as f:
@@ -1724,8 +1932,6 @@ async def websocket_endpoint(ws: WebSocket):
                     saved = migrate_config(saved)
                     for k, v in saved.get("params", {}).items():
                         if k in config["params"]: config["params"][k]["value"] = v
-                    for k, v in saved.get("toggles", {}).items():
-                        if k in config["toggles"]: config["toggles"][k]["value"] = v
                     config["midi_routes"] = saved.get("midi_routes", [])
                     config["midi_inputs"] = saved.get("midi_inputs", [])
                     config["next_route_id"] = saved.get("next_route_id", 1)
@@ -1735,6 +1941,13 @@ async def websocket_endpoint(ws: WebSocket):
                     config["diagram_positions"] = saved.get("diagram_positions", {})
                     config["input_aliases"] = saved.get("input_aliases", {})
                     config["clock_settings"] = saved.get("clock_settings", {})
+                    ds = saved.get("display_settings", {})
+                    if ds:
+                        if "width" in ds: DISPLAY["width"] = ds["width"]
+                        if "height" in ds: DISPLAY["height"] = ds["height"]
+                        if "fullscreen" in ds: DISPLAY["fullscreen"] = ds["fullscreen"]
+                        if "display" in ds: DISPLAY["display"] = ds["display"]
+                        display_change_pending = True
                     s = saved.get("scene", "clouds")
                     if s in SCENES: config["scene"] = s
                     rebuild_route_index()
@@ -1755,10 +1968,10 @@ WEB_UI_HTML = """<!DOCTYPE html>
 <title>MIDI Visual Control</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
-body{background:#0a0a10;color:#ccc;font-family:'Courier New',monospace;padding:12px;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+body{background:#0a0a10;color:#ccc;font-family:'Courier New',monospace;padding:12px;overflow-x:hidden;touch-action:manipulation;-webkit-user-select:none;user-select:none}
 h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:12px 0 8px;border-bottom:1px solid #1a1a1a;padding-bottom:4px}
 .row{display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap}
-.btn{padding:14px 8px;border:1px solid #2a2a2a;border-radius:5px;background:#0e0e18;font-size:14px;color:#888;font-family:inherit;cursor:pointer;text-align:center;flex:1;min-width:80px;touch-action:manipulation;transition:all .08s}
+.btn{padding:12px 10px;border:1px solid #2a2a2a;border-radius:5px;background:#0e0e18;font-size:13px;color:#888;font-family:inherit;cursor:pointer;text-align:center;flex:1 1 0;min-width:60px;touch-action:manipulation;transition:all .08s}
 .btn:active{transform:scale(.95)}
 .btn.on{background:#fff;color:#000;border-color:#fff}
 .btn.fire{background:#ff3366;color:#fff;border-color:#ff3366}
@@ -1793,7 +2006,8 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 .routing-btns{display:flex;gap:6px}
 /* Block diagram */
 .diagram{position:relative;min-height:400px;border:1px solid #1a1a2a;border-radius:4px;overflow:hidden}
-.diagram-svg{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:0}
+.diagram-inner{position:absolute;top:0;left:0;width:100%;height:100%;transform-origin:0 0}
+.diagram-svg{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2}
 .diagram-svg path{pointer-events:stroke;cursor:pointer}
 .block{padding:6px 10px;border:1px solid #2a2a2a;border-radius:4px;background:#0e0e18;font-size:11px;color:#888;cursor:grab;white-space:nowrap;transition:border-color .15s,color .15s,box-shadow .15s;position:absolute;z-index:1;user-select:none}
 .block.dragging{cursor:grabbing;z-index:10;opacity:.85}
@@ -1848,14 +2062,15 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 <div class="tab-bar">
   <div class="tab-btn active" data-tab="control">Control</div>
   <div class="tab-btn" data-tab="midi">MIDI</div>
+  <div class="tab-btn" data-tab="screen">Screen</div>
 </div>
 
 <div id="tab-control" class="tab-content active">
   <div class="section"><h2>Scene</h2><div class="row" id="scenes"></div></div>
   <div class="section"><h2>Triggers <span class="midi-ind" id="midi-light"></span></h2><div class="row" id="triggers"></div></div>
-  <div class="section"><h2>Toggles</h2><div class="row" id="toggles"></div></div>
   <div class="section"><h2>Parameters</h2><div id="params"></div></div>
-  <div class="action-row"><div class="action-btn" id="save-btn">Save</div><div class="action-btn" id="load-btn">Load</div></div>
+  <div class="action-row"><div class="action-btn" id="save-btn">Save</div><div class="action-btn" id="load-btn">Load</div><div class="action-btn" id="export-btn">Export</div><div class="action-btn" id="import-btn">Import</div></div>
+  <input type="file" id="import-file" accept=".json" style="display:none">
 </div>
 
 <div id="tab-midi" class="tab-content">
@@ -1879,6 +2094,19 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
     <div id="learn-status" style="font-size:11px;color:#ffaa00;margin-bottom:6px;min-height:16px"></div>
     <div class="diagram" id="diagram">
       <svg class="diagram-svg" id="diagram-svg"></svg>
+      <div class="diagram-inner" id="diagram-inner"></div>
+    </div>
+  </div>
+</div>
+
+<div id="tab-screen" class="tab-content">
+  <div class="section">
+    <h2>Display</h2>
+    <div class="sw"><span>Resolution</span><select id="scr-res" style="flex:1;background:#111;color:#ccc;border:1px solid #333;padding:6px;font-size:11px;font-family:inherit;border-radius:3px"></select></div>
+    <div class="sw" style="margin-top:8px"><span>Monitor</span><select id="scr-disp" style="flex:1;background:#111;color:#ccc;border:1px solid #333;padding:6px;font-size:11px;font-family:inherit;border-radius:3px"></select></div>
+    <div style="margin-top:10px;display:flex;gap:8px">
+      <div class="btn" id="scr-fs-btn">Fullscreen</div>
+      <div class="action-btn" id="scr-apply-btn">Apply</div>
     </div>
   </div>
 </div>
@@ -1898,7 +2126,6 @@ function connect(){
     const d=JSON.parse(e.data);
     if(d.type==='config'){cfg=d.config;if(cfg.diagram_positions)diagramPositions=cfg.diagram_positions;buildUI();buildDiagram()}
     else if(d.type==='trigger_fire')flashBtn(d.name);
-    else if(d.type==='toggle')updateToggle(d.name,d.value);
     else if(d.type==='param')updateParam(d.name,d.value);
     else if(d.type==='midi_activity'){flashMidi();flashInput(d.key)}
     else if(d.type==='midi_learn_waiting'){
@@ -1929,7 +2156,6 @@ function flashInput(key){
   const el=document.querySelector('[data-input="'+key+'"]');
   if(el){el.classList.add('flash-green');setTimeout(()=>el.classList.remove('flash-green'),200)}
 }
-function updateToggle(n,v){const e=document.getElementById('tog-'+n);if(e)e.classList.toggle('on',v)}
 function updateParam(n,v){const e=document.getElementById('par-'+n),vl=document.getElementById('parv-'+n);if(e)e.value=v*100;if(vl)vl.textContent=Math.round(v*100)}
 
 // ---- Tab switching ----
@@ -1978,14 +2204,51 @@ function buildUI(){
   document.getElementById('triggers').innerHTML=h;
   document.querySelectorAll('[data-t]').forEach(el=>{el.addEventListener('pointerdown',e=>{e.preventDefault();send({cmd:'fire_trigger',name:el.dataset.t});el.classList.add('fire');setTimeout(()=>el.classList.remove('fire'),200)})});
   h='';
-  for(const[k,v]of Object.entries(cfg.toggles||{}))h+='<div class="btn'+(v.value?' on':'')+'" id="tog-'+k+'" data-g="'+k+'">'+v.label+'</div>';
-  document.getElementById('toggles').innerHTML=h;
-  document.querySelectorAll('[data-g]').forEach(el=>{el.addEventListener('pointerdown',e=>{e.preventDefault();const on=!el.classList.contains('on');el.classList.toggle('on',on);send({cmd:'set_toggle',name:el.dataset.g,value:on})})});
-  h='';
   for(const[k,v]of Object.entries(cfg.params||{}))h+='<div class="sw"><span>'+v.label+'</span><input type="range" id="par-'+k+'" min="0" max="100" value="'+Math.round(v.value*100)+'" data-p="'+k+'"><span class="vl" id="parv-'+k+'">'+Math.round(v.value*100)+'</span></div>';
   document.getElementById('params').innerHTML=h;
   document.querySelectorAll('[data-p]').forEach(el=>{el.addEventListener('input',()=>{document.getElementById('parv-'+el.dataset.p).textContent=el.value;send({cmd:'set_param',name:el.dataset.p,value:el.value/100})})});
   buildDeviceList();
+  buildScreenTab();
+}
+
+function buildScreenTab(){
+  const d=cfg.display||{};
+  const modes=d.modes||[[1280,720]];
+  const curW=d.width||1280, curH=d.height||720;
+  const numDisp=d.num_displays||1;
+  const curDisp=d.display_index||0;
+  const fs=d.fullscreen||false;
+
+  const resSel=document.getElementById('scr-res');
+  resSel.innerHTML='';
+  for(const m of modes){
+    const opt=document.createElement('option');
+    opt.value=m[0]+'x'+m[1]; opt.textContent=m[0]+' x '+m[1];
+    if(m[0]===curW&&m[1]===curH)opt.selected=true;
+    resSel.appendChild(opt);
+  }
+
+  const dispSel=document.getElementById('scr-disp');
+  dispSel.innerHTML='';
+  for(let i=0;i<numDisp;i++){
+    const opt=document.createElement('option');
+    opt.value=i; opt.textContent='Monitor '+(i+1);
+    if(i===curDisp)opt.selected=true;
+    dispSel.appendChild(opt);
+  }
+
+  const fsBtn=document.getElementById('scr-fs-btn');
+  fsBtn.classList.toggle('on',fs);
+  fsBtn.onclick=e=>{e.preventDefault();fsBtn.classList.toggle('on');};
+
+  document.getElementById('scr-apply-btn').onclick=e=>{
+    e.preventDefault();
+    const rv=resSel.value.split('x');
+    send({cmd:'set_display',
+      width:parseInt(rv[0]),height:parseInt(rv[1]),
+      fullscreen:fsBtn.classList.contains('on'),
+      display:parseInt(dispSel.value)});
+  };
 }
 
 function clockDivLabel(dv){
@@ -2002,7 +2265,6 @@ function clockDivLabel(dv){
 function getAllOutputs(){
   const outs=[];
   for(const[k,v]of Object.entries(cfg.triggers||{}))outs.push({key:'trigger:'+k,label:v.label,type:'trigger'});
-  for(const[k,v]of Object.entries(cfg.toggles||{}))outs.push({key:'toggle:'+k,label:v.label,type:'toggle'});
   for(const[k,v]of Object.entries(cfg.params||{}))outs.push({key:'param:'+k,label:v.label,type:'param'});
   return outs;
 }
@@ -2015,7 +2277,6 @@ function getOutputLabel(outKey){
   if(!outKey)return '?';
   const parts=outKey.split(':');
   if(parts[0]==='trigger'&&cfg.triggers&&cfg.triggers[parts[1]])return cfg.triggers[parts[1]].label;
-  if(parts[0]==='toggle'&&cfg.toggles&&cfg.toggles[parts[1]])return cfg.toggles[parts[1]].label;
   if(parts[0]==='param'&&cfg.params&&cfg.params[parts[1]])return cfg.params[parts[1]].label;
   if(parts[0]==='logic')return 'Logic '+parts[1]+':'+parts[2];
   return outKey;
@@ -2033,7 +2294,7 @@ function setPos(key,x,y){diagramPositions[key]={x,y};}
 function autoLayout(){
   const diagram=document.getElementById('diagram');
   if(!diagram)return;
-  const W=diagram.clientWidth, H=diagram.clientHeight;
+  const W=diagram.clientWidth/dZoom, H=diagram.clientHeight/dZoom;
   if(W<100)return; // tab not visible yet
   const inputs=cfg.midi_inputs||[];
   const outputs=getAllOutputs();
@@ -2064,10 +2325,12 @@ function buildDiagram(){
   const outputs=getAllOutputs();
   const logicNodes=cfg.logic_nodes||[];
   const diagram=document.getElementById('diagram');
-  if(!diagram)return;
+  const inner=document.getElementById('diagram-inner');
+  if(!diagram||!inner)return;
 
   // Keep only SVG, remove old blocks
-  diagram.querySelectorAll('.block,.logic-block').forEach(el=>el.remove());
+  inner.querySelectorAll('.block,.logic-block').forEach(el=>el.remove());
+  applyDiagramTransform();
 
   autoLayout();
 
@@ -2097,7 +2360,7 @@ function buildDiagram(){
     el.dataset.input=inp;
     el.innerHTML=label+'<span class="del" data-input-del="'+inp+'">x</span>';
     el.style.left=p.x+'px';el.style.top=p.y+'px';
-    diagram.appendChild(el);
+    inner.appendChild(el);
   }
 
   // Create logic blocks
@@ -2123,7 +2386,7 @@ function buildDiagram(){
       +outsHtml
       +'<span class="del" data-logic-del="'+ln.id+'">x</span>';
     el.style.left=p.x+'px';el.style.top=p.y+'px';
-    diagram.appendChild(el);
+    inner.appendChild(el);
   }
 
   // Create output blocks
@@ -2139,7 +2402,7 @@ function buildDiagram(){
     el.dataset.output=out.key;
     el.textContent=out.label;
     el.style.left=p.x+'px';el.style.top=p.y+'px';
-    diagram.appendChild(el);
+    inner.appendChild(el);
   }
 
   // Wire up events
@@ -2264,8 +2527,8 @@ let dragEl=null, dragStartX=0, dragStartY=0, dragOrigX=0, dragOrigY=0, dragMoved
 const DRAG_THRESHOLD=4;
 
 function initDrag(){
-  const diagram=document.getElementById('diagram');
-  diagram.querySelectorAll('.block,.logic-block').forEach(el=>{
+  const inner=document.getElementById('diagram-inner');
+  inner.querySelectorAll('.block,.logic-block').forEach(el=>{
     el._wasDragged=false;
     el.addEventListener('pointerdown',onDragStart);
   });
@@ -2290,13 +2553,10 @@ function onDragMove(e){
   if(!dragMoved && Math.abs(dx)<DRAG_THRESHOLD && Math.abs(dy)<DRAG_THRESHOLD)return;
   dragMoved=true;
   dragEl.classList.add('dragging');
-  const diagram=document.getElementById('diagram');
-  const maxX=diagram.clientWidth-dragEl.offsetWidth;
-  const maxY=diagram.clientHeight-dragEl.offsetHeight;
-  const nx=Math.max(0,Math.min(maxX,dragOrigX+dx));
-  const ny=Math.max(0,Math.min(maxY,dragOrigY+dy));
-  dragEl.style.left=nx+'px';
-  dragEl.style.top=ny+'px';
+  const nx=Math.max(0,dragOrigX+dx/dZoom);
+  const ny=Math.max(0,dragOrigY+dy/dZoom);
+  dragEl.style.left=Math.round(nx)+'px';
+  dragEl.style.top=Math.round(ny)+'px';
   drawRoutes();
 }
 
@@ -2330,13 +2590,58 @@ function savePositions(){
   send({cmd:'save_positions',positions:diagramPositions});
 }
 
+// --- Zoom & Pan ---
+let dZoom=1, dPanX=0, dPanY=0;
+let isPanning=false, panStartX=0, panStartY=0, panOrigX=0, panOrigY=0;
+
+function applyDiagramTransform(){
+  const inner=document.getElementById('diagram-inner');
+  if(inner)inner.style.transform='translate('+dPanX+'px,'+dPanY+'px) scale('+dZoom+')';
+}
+
+(function initZoomPan(){
+  const diagram=document.getElementById('diagram');
+  if(!diagram)return;
+  diagram.addEventListener('wheel',e=>{
+    e.preventDefault();
+    const rect=diagram.getBoundingClientRect();
+    const mx=e.clientX-rect.left, my=e.clientY-rect.top;
+    const oldZ=dZoom;
+    const factor=e.deltaY<0?1.1:1/1.1;
+    dZoom=Math.min(3,Math.max(0.2,dZoom*factor));
+    // Zoom centered on mouse
+    dPanX=mx-(mx-dPanX)*(dZoom/oldZ);
+    dPanY=my-(my-dPanY)*(dZoom/oldZ);
+    applyDiagramTransform();
+    drawRoutes();
+  },{passive:false});
+  diagram.addEventListener('pointerdown',e=>{
+    // Pan on middle-click or on empty area
+    const isEmptyArea=e.target===diagram||e.target.id==='diagram-inner'||e.target.tagName==='svg';
+    if(e.button===1||(e.button===0&&isEmptyArea)){
+      if(connectingFrom){connectingFrom=null;clearSelection();return}
+      isPanning=true;panStartX=e.clientX;panStartY=e.clientY;panOrigX=dPanX;panOrigY=dPanY;
+      diagram.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    }
+  });
+  diagram.addEventListener('pointermove',e=>{
+    if(!isPanning)return;
+    dPanX=panOrigX+(e.clientX-panStartX);
+    dPanY=panOrigY+(e.clientY-panStartY);
+    applyDiagramTransform();drawRoutes();
+  });
+  diagram.addEventListener('pointerup',e=>{if(isPanning){isPanning=false;diagram.releasePointerCapture(e.pointerId)}});
+  diagram.addEventListener('pointercancel',e=>{if(isPanning){isPanning=false}});
+})();
+
 function clearSelection(){
   document.querySelectorAll('.block.selected,.logic-block.selected').forEach(b=>b.classList.remove('selected'));
   document.querySelectorAll('.logic-port,.logic-out-port').forEach(p=>p.style.color='');
 }
 
 let lineClickTimer=null;
-function drawLine(svg,R,fromEl,toEl,color,onClick,onDblClick){
+function drawLine(svg,R,fromEl,toEl,color,onClick,onDblClick,dash){
   const fr=fromEl.getBoundingClientRect();
   const tr=toEl.getBoundingClientRect();
   const x1=fr.right-R.left, y1=fr.top+fr.height/2-R.top;
@@ -2345,6 +2650,7 @@ function drawLine(svg,R,fromEl,toEl,color,onClick,onDblClick){
   const path=document.createElementNS('http://www.w3.org/2000/svg','path');
   path.setAttribute('d','M'+x1+','+y1+' C'+(x1+dx)+','+y1+' '+(x2-dx)+','+y2+' '+x2+','+y2);
   path.setAttribute('fill','none');path.setAttribute('stroke',color);path.setAttribute('stroke-width','2');
+  if(dash)path.setAttribute('stroke-dasharray',dash);
   path.style.pointerEvents='stroke';path.style.cursor='pointer';
   if(onClick||onDblClick){
     path.addEventListener('pointerdown',e=>{
@@ -2369,13 +2675,15 @@ function drawLabel(svg,pts,text,color,onClick){
 
 function fitDiagramHeight(){
   const diagram=document.getElementById('diagram');
-  if(!diagram)return;
+  const inner=document.getElementById('diagram-inner');
+  if(!diagram||!inner)return;
   let maxY=300;
-  diagram.querySelectorAll('.block,.logic-block').forEach(el=>{
+  inner.querySelectorAll('.block,.logic-block').forEach(el=>{
     const b=(parseInt(el.style.top)||0)+el.offsetHeight+10;
     if(b>maxY)maxY=b;
   });
-  diagram.style.minHeight=maxY+'px';
+  const scaled=Math.max(300,maxY*dZoom+20);
+  diagram.style.minHeight=scaled+'px';
 }
 
 function drawRoutes(){
@@ -2394,11 +2702,12 @@ function drawRoutes(){
     const inEl=document.querySelector('[data-input="'+route.input+'"]');
     if(!inEl)continue;
     const cond=route.condition||{};
-    const mode=cond.mode||'always';
-    const color=mode==='always'?'#555':mode==='prob'?'#aa66ff':'#66aaff';
+    const cmode=cond.mode||'always';
+    const rmode=route.mode||'trigger';
+    const color=rmode==='gate'?'#44cc88':rmode==='value'?'#cc8844':cmode==='always'?'#555':cmode==='prob'?'#aa66ff':'#66aaff';
+    const dash=rmode==='gate'?'6,3':rmode==='value'?'2,3':'';
     const rid=route.id;
-    const onClick=()=>openCondPopup(route);
-    const onDbl=()=>send({cmd:'route_delete',id:rid});
+    const onDbl=()=>openCondPopup(route);
 
     let toEl;
     if(route.output.startsWith('logic:')){
@@ -2407,16 +2716,18 @@ function drawRoutes(){
       toEl=document.querySelector('[data-output="'+route.output+'"]');
     }
     if(!toEl)continue;
-    const pts=drawLine(svg,R,inEl,toEl,color,onClick,onDbl);
+    const pts=drawLine(svg,R,inEl,toEl,color,null,onDbl,dash);
 
-    // Condition label
+    // Mode + condition label
     let label='';
-    if(mode==='prob')label=Math.round((cond.prob||0.5)*100)+'%';
-    else if(mode==='every')label=(cond.every_pos||1)+'/'+(cond.every_total||4);
-    if(label)drawLabel(svg,pts,label,color,onClick);
+    const mp=rmode==='gate'?'G ':rmode==='value'?'V ':'';
+    if(cmode==='prob')label=mp+Math.round((cond.prob||0.5)*100)+'%';
+    else if(cmode==='every')label=mp+(cond.every_pos||1)+'/'+(cond.every_total||4);
+    else if(mp)label=mp.trim();
+    if(label)drawLabel(svg,pts,label,color,onDbl);
   }
 
-  // Logic node outputs -> targets (trigger/toggle/param or another logic input)
+  // Logic node outputs -> targets (trigger/param or another logic input)
   for(const ln of logicNodes){
     const outs=ln.outputs||[];
     for(let oi=0;oi<outs.length;oi++){
@@ -2434,16 +2745,13 @@ function drawRoutes(){
       const oc=outEntry.condition||{};
       const om=oc.mode||'always';
       const lnColor=om==='always'?'#ff8800':om==='prob'?'#aa66ff':'#66aaff';
-      const lnId=ln.id;
-      const target=outEntry.target;
       const oiCopy=oi;
-      const onClick=()=>openLogicCondPopup(ln,oiCopy);
-      const onDbl=()=>send({cmd:'logic_remove_output',id:lnId,target:target});
-      const pts=drawLine(svg,R,outPortEl,targetEl,lnColor,onClick,onDbl);
+      const onDbl=()=>openLogicCondPopup(ln,oiCopy);
+      const pts=drawLine(svg,R,outPortEl,targetEl,lnColor,null,onDbl);
       let lbl='';
       if(om==='prob')lbl=Math.round((oc.prob||0.5)*100)+'%';
       else if(om==='every')lbl=(oc.every_pos||1)+'/'+(oc.every_total||4);
-      if(lbl)drawLabel(svg,pts,lbl,lnColor,onClick);
+      if(lbl)drawLabel(svg,pts,lbl,lnColor,onDbl);
     }
   }
 }
@@ -2452,23 +2760,29 @@ function drawRoutes(){
 function openCondPopup(route){
   closePopup();
   const cond=route.condition||{};
-  const mode=cond.mode||'always';
+  const cmode=cond.mode||'always';
+  const rmode=route.mode||'trigger';
   const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
   overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
   document.body.appendChild(overlay);
 
   const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
   popup.innerHTML=`
-    <h3>Route Condition</h3>
-    <div class="cond-row"><label>Mode</label><select id="cp-mode">
-      <option value="always"${mode==='always'?' selected':''}>Always</option>
-      <option value="prob"${mode==='prob'?' selected':''}>Probability</option>
-      <option value="every"${mode==='every'?' selected':''}>Every N</option>
+    <h3>Route Settings</h3>
+    <div class="cond-row"><label>Signal</label><select id="cp-rmode">
+      <option value="trigger"${rmode==='trigger'?' selected':''}>Trigger</option>
+      <option value="gate"${rmode==='gate'?' selected':''}>Gate</option>
+      <option value="value"${rmode==='value'?' selected':''}>Value</option>
     </select></div>
-    <div class="cond-row" id="cp-prob-row" style="display:${mode==='prob'?'flex':'none'}">
+    <div class="cond-row"><label>Cond</label><select id="cp-mode">
+      <option value="always"${cmode==='always'?' selected':''}>Always</option>
+      <option value="prob"${cmode==='prob'?' selected':''}>Probability</option>
+      <option value="every"${cmode==='every'?' selected':''}>Every N</option>
+    </select></div>
+    <div class="cond-row" id="cp-prob-row" style="display:${cmode==='prob'?'flex':'none'}">
       <label>Prob</label><input id="cp-prob" type="number" min="1" max="100" value="${Math.round((cond.prob||0.5)*100)}" style="width:60px"><span style="font-size:11px;color:#666">%</span>
     </div>
-    <div class="cond-row" id="cp-every-row" style="display:${mode==='every'?'flex':'none'}">
+    <div class="cond-row" id="cp-every-row" style="display:${cmode==='every'?'flex':'none'}">
       <label>Fire on</label><input id="cp-epos" type="number" min="1" max="99" value="${cond.every_pos||1}" style="width:40px">
       <span style="font-size:11px;color:#666">of</span><input id="cp-etot" type="number" min="2" max="99" value="${cond.every_total||4}" style="width:40px">
     </div>
@@ -2487,6 +2801,7 @@ function openCondPopup(route){
     e.preventDefault();
     const m=document.getElementById('cp-mode').value;
     send({cmd:'route_set_condition',id:route.id,mode:m,
+      route_mode:document.getElementById('cp-rmode').value,
       prob:parseInt(document.getElementById('cp-prob').value||50)/100,
       every_pos:parseInt(document.getElementById('cp-epos').value||1),
       every_total:parseInt(document.getElementById('cp-etot').value||4)});
@@ -2584,9 +2899,9 @@ function openLogicPopup(node){
 function openMidiInputPopup(key){
   closePopup();
   const alias=(cfg.input_aliases||{})[key]||'';
-  // Parse key: dev:X:chY:note:Z or dev:X:chY:cc:Z
-  const m=key.match(new RegExp('^dev:(\\\\d+):ch(\\\\d+):(note|cc):(\\\\d+)$'));
-  const dev=m?m[1]:'1', ch=m?parseInt(m[2]):'0', tp=m?m[3]:'note', num=m?m[4]:'36';
+  // Parse key: dev:X:chY:note:Z or dev:X:chY:cc:Z or dev:X:chY:note:Z-W (range)
+  const m=key.match(new RegExp('^dev:(\\\\d+):ch(\\\\d+):(note|cc):(\\\\d+)(?:-(\\\\d+))?$'));
+  const dev=m?m[1]:'1', ch=m?parseInt(m[2]):'0', tp=m?m[3]:'note', numLow=m?m[4]:'36', numHigh=m?m[5]||'':'';
   const chDisplay=parseInt(ch)+1;
   const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
   overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
@@ -2594,11 +2909,12 @@ function openMidiInputPopup(key){
   const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
   popup.innerHTML=`
     <h3>MIDI Input</h3>
-    <div class="cond-row"><label>Alias</label><input id="mie-alias" type="text" value="${alias}" placeholder="${tp}:${num}" style="width:80px"></div>
+    <div class="cond-row"><label>Alias</label><input id="mie-alias" type="text" value="${alias}" placeholder="${tp}:${numLow}" style="width:80px"></div>
     <div class="cond-row"><label>Device</label><input id="mie-dev" type="number" min="1" max="99" value="${dev}" style="width:50px"></div>
     <div class="cond-row"><label>Channel</label><input id="mie-ch" type="number" min="1" max="16" value="${chDisplay}" style="width:50px"></div>
     <div class="cond-row"><label>Type</label><select id="mie-type"><option value="note"${tp==='note'?' selected':''}>Note</option><option value="cc"${tp==='cc'?' selected':''}>CC</option></select></div>
-    <div class="cond-row"><label>Number</label><input id="mie-num" type="number" min="0" max="127" value="${num}" style="width:50px"></div>
+    <div class="cond-row"><label>From</label><input id="mie-num" type="number" min="0" max="127" value="${numLow}" style="width:50px"></div>
+    <div class="cond-row"><label>To</label><input id="mie-num2" type="number" min="0" max="127" value="${numHigh}" placeholder="empty=single" style="width:50px"></div>
     <div class="cond-btns"><div id="mie-ok">OK</div></div>
   `;
   document.body.appendChild(popup);
@@ -2607,8 +2923,10 @@ function openMidiInputPopup(key){
     const nDev=document.getElementById('mie-dev').value;
     const nCh=parseInt(document.getElementById('mie-ch').value)-1;
     const nTp=document.getElementById('mie-type').value;
-    const nNum=document.getElementById('mie-num').value;
-    const newKey='dev:'+nDev+':ch'+nCh+':'+nTp+':'+nNum;
+    const nLow=document.getElementById('mie-num').value;
+    const nHigh=document.getElementById('mie-num2').value.trim();
+    const numPart=nHigh?nLow+'-'+nHigh:nLow;
+    const newKey='dev:'+nDev+':ch'+nCh+':'+nTp+':'+numPart;
     const al=document.getElementById('mie-alias').value.trim();
     if(newKey!==key)send({cmd:'midi_input_edit',old_key:key,new_key:newKey});
     send({cmd:'set_input_alias',key:newKey!==key?newKey:key,alias:al});
@@ -2658,6 +2976,25 @@ function closePopup(){
 document.getElementById('midi-add-btn').addEventListener('pointerdown',e=>{e.preventDefault();const sel=document.getElementById('midi-port-sel');if(sel.value)send({cmd:'midi_add_device',port:sel.value})});
 document.getElementById('save-btn').addEventListener('pointerdown',e=>{e.preventDefault();send({cmd:'save_config'})});
 document.getElementById('load-btn').addEventListener('pointerdown',e=>{e.preventDefault();send({cmd:'load_config'})});
+document.getElementById('export-btn').addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  const exp={scene:cfg.scene,
+    params:Object.fromEntries(Object.entries(cfg.params||{}).map(([k,v])=>[k,v.value])),
+    midi_routes:cfg.midi_routes||[],midi_inputs:cfg.midi_inputs||[],
+    logic_nodes:cfg.logic_nodes||[],next_route_id:cfg.next_route_id||1,next_logic_id:cfg.next_logic_id||1,
+    midi_devices:cfg.midi_devices||[],diagram_positions:diagramPositions,
+    input_aliases:cfg.input_aliases||{},clock_settings:cfg.clock_settings||{}};
+  const blob=new Blob([JSON.stringify(exp,null,2)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='midi_visual_config.json';a.click();URL.revokeObjectURL(a.href);
+});
+document.getElementById('import-btn').addEventListener('pointerdown',e=>{e.preventDefault();document.getElementById('import-file').click()});
+document.getElementById('import-file').addEventListener('change',e=>{
+  const f=e.target.files[0];if(!f)return;
+  const r=new FileReader();
+  r.onload=ev=>{try{const c=JSON.parse(ev.target.result);send({cmd:'import_config',config:c})}catch(ex){alert('Invalid JSON')}};
+  r.readAsText(f);e.target.value='';
+});
 document.getElementById('learn-input-btn').addEventListener('pointerdown',e=>{
   e.preventDefault();
   if(learnMode){send({cmd:'midi_learn_cancel'});learnMode=false;e.target.classList.remove('waiting');document.getElementById('learn-status').textContent='';return}
@@ -2700,7 +3037,8 @@ function openManualInputPopup(){
     <div class="cond-row"><label>Device</label><input id="mi-dev" type="number" min="1" max="99" value="1" style="width:50px"></div>
     <div class="cond-row"><label>Type</label><select id="mi-type"><option value="note">Note</option><option value="cc">CC</option><option value="clock">Clock</option></select></div>
     <div class="cond-row" id="mi-ch-row"><label>Channel</label><input id="mi-ch" type="number" min="1" max="16" value="1" style="width:50px"></div>
-    <div class="cond-row" id="mi-num-row"><label>Number</label><input id="mi-num" type="number" min="0" max="127" value="36" style="width:50px"></div>
+    <div class="cond-row" id="mi-num-row"><label>From</label><input id="mi-num" type="number" min="0" max="127" value="36" style="width:50px"></div>
+    <div class="cond-row" id="mi-num2-row"><label>To</label><input id="mi-num2" type="number" min="0" max="127" value="" placeholder="empty=single" style="width:50px"></div>
     <div class="cond-row" id="mi-div-row" style="display:none"><label>Beat div</label><select id="mi-div">
       <option value="96">1/4 beat</option><option value="48">1/2 beat</option>
       <option value="24" selected>1 beat</option><option value="12">2x</option>
@@ -2713,6 +3051,7 @@ function openManualInputPopup(){
     const isClock=document.getElementById('mi-type').value==='clock';
     document.getElementById('mi-ch-row').style.display=isClock?'none':'flex';
     document.getElementById('mi-num-row').style.display=isClock?'none':'flex';
+    document.getElementById('mi-num2-row').style.display=isClock?'none':'flex';
     document.getElementById('mi-div-row').style.display=isClock?'flex':'none';
   });
   document.getElementById('mi-ok').addEventListener('pointerdown',e=>{
@@ -2726,8 +3065,10 @@ function openManualInputPopup(){
       send({cmd:'set_clock_div',key:key,div:div});
     } else {
       const ch=parseInt(document.getElementById('mi-ch').value)-1;
-      const num=document.getElementById('mi-num').value;
-      const key='dev:'+dev+':ch'+ch+':'+tp+':'+num;
+      const numLow=document.getElementById('mi-num').value;
+      const numHigh=document.getElementById('mi-num2').value.trim();
+      const numPart=numHigh?numLow+'-'+numHigh:numLow;
+      const key='dev:'+dev+':ch'+ch+':'+tp+':'+numPart;
       send({cmd:'midi_input_add',key:key});
     }
     closePopup();
@@ -2783,8 +3124,6 @@ def main():
             saved = migrate_config(saved)
             for k, v in saved.get("params", {}).items():
                 if k in config["params"]: config["params"][k]["value"] = v
-            for k, v in saved.get("toggles", {}).items():
-                if k in config["toggles"]: config["toggles"][k]["value"] = v
             config["midi_routes"] = saved.get("midi_routes", [])
             config["midi_inputs"] = saved.get("midi_inputs", [])
             config["next_route_id"] = saved.get("next_route_id", 1)
@@ -2794,6 +3133,13 @@ def main():
             config["diagram_positions"] = saved.get("diagram_positions", {})
             config["input_aliases"] = saved.get("input_aliases", {})
             config["clock_settings"] = saved.get("clock_settings", {})
+            ds = saved.get("display_settings", {})
+            if ds:
+                if "width" in ds: DISPLAY["width"] = ds["width"]
+                if "height" in ds: DISPLAY["height"] = ds["height"]
+                # Always start windowed
+                DISPLAY["fullscreen"] = False
+                if "display" in ds: DISPLAY["display"] = ds["display"]
             s = saved.get("scene", "clouds")
             if s in SCENES: config["scene"] = s
             rebuild_route_index()
