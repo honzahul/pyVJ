@@ -1228,6 +1228,54 @@ function openLearnPopup(){
 document.getElementById('add-manual-btn').addEventListener('pointerdown',e=>{
   e.preventDefault();openManualInputPopup();
 });
+function openManualInputPopup(){
+  closePopup();
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  popup.innerHTML=`
+    <h3>Add MIDI Input</h3>
+    <div class="cond-row"><label>Device</label><input id="mi-dev" type="number" min="1" max="99" value="1" style="width:50px"></div>
+    <div class="cond-row"><label>Type</label><select id="mi-type"><option value="note">Note</option><option value="cc">CC</option><option value="clock">Clock</option></select></div>
+    <div class="cond-row" id="mi-ch-row"><label>Channel</label><input id="mi-ch" type="number" min="1" max="16" value="1" style="width:50px"></div>
+    <div class="cond-row" id="mi-num-row"><label>From</label><input id="mi-num" type="number" min="0" max="127" value="36" style="width:50px"></div>
+    <div class="cond-row" id="mi-num2-row"><label>To</label><input id="mi-num2" type="number" min="0" max="127" value="" placeholder="empty=single" style="width:50px"></div>
+    <div class="cond-row" id="mi-div-row" style="display:none"><label>Beat div</label><select id="mi-div">
+      <option value="96">1/4 beat</option><option value="48">1/2 beat</option>
+      <option value="24" selected>1 beat</option><option value="12">2x</option>
+      <option value="6">4x</option><option value="3">8x</option>
+    </select></div>
+    <div class="cond-btns"><div id="mi-ok">Add</div></div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('mi-type').addEventListener('change',()=>{
+    const isClock=document.getElementById('mi-type').value==='clock';
+    document.getElementById('mi-ch-row').style.display=isClock?'none':'flex';
+    document.getElementById('mi-num-row').style.display=isClock?'none':'flex';
+    document.getElementById('mi-num2-row').style.display=isClock?'none':'flex';
+    document.getElementById('mi-div-row').style.display=isClock?'flex':'none';
+  });
+  document.getElementById('mi-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    const dev=document.getElementById('mi-dev').value;
+    const tp=document.getElementById('mi-type').value;
+    if(tp==='clock'){
+      const key='dev:'+dev+':clock';
+      const div=parseInt(document.getElementById('mi-div').value)||24;
+      send({cmd:'midi_input_add',key:key});
+      send({cmd:'set_clock_div',key:key,div:div});
+    } else {
+      const ch=parseInt(document.getElementById('mi-ch').value)-1;
+      const numLow=document.getElementById('mi-num').value;
+      const numHigh=document.getElementById('mi-num2').value.trim();
+      const numPart=numHigh?numLow+'-'+numHigh:numLow;
+      const key='dev:'+dev+':ch'+ch+':'+tp+':'+numPart;
+      send({cmd:'midi_input_add',key:key});
+    }
+    closePopup();
+  });
+}
 document.getElementById('add-logic-btn').addEventListener('pointerdown',e=>{
   e.preventDefault();send({cmd:'logic_create',type:'AND'});
 });

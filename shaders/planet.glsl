@@ -156,15 +156,6 @@ void main(){
     float fres = pow(1.0 - max(dot(n,-rd), 0.0), 4.0);
     col += vec3(0.1)*fres*dayMask;
 
-    // City lights on night-side continents (only on pulse/flash)
-    float trigLevel = pulse + flash;
-    if(trigLevel > 0.01 && nightMask > 0.01 && isLand > 0.5){
-      float ch = hash3(floor(rp*40.0));
-      float city = step(0.92, ch);
-      float bright = city*nightMask*(pulse*1.5 + flash*2.0);
-      col += vec3(bright*0.5);
-    }
-
     // Continent edge glow
     if(edgeglow > 0.01){
       float edgeDist = abs(cNoise - landThresh);
@@ -176,8 +167,8 @@ void main(){
       col += vec3(eBright*0.45);
     }
 
-    // Flash on surface
-    col += flash*0.4;
+    // Flash on surface (day side only)
+    col += flash*0.4*dayMask;
 
     // Distance fade
     float fd = 1.0 - exp(-length(p-ro)*fogA*0.1);
