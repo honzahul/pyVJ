@@ -64,6 +64,7 @@ def get_client_config():
             "display_index": DISPLAY.get("display", 0),
             "modes": DISPLAY.get("modes", []),
             "num_displays": DISPLAY.get("num_displays", 1),
+            "display_sizes": DISPLAY.get("display_sizes", []),
         },
     }
 
