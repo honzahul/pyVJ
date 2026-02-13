@@ -273,10 +273,13 @@ function buildScreenTab(){
   }
 
   const dispSel=document.getElementById('scr-disp');
+  const dispSizes=d.display_sizes||[];
   dispSel.innerHTML='';
   for(let i=0;i<numDisp;i++){
     const opt=document.createElement('option');
-    opt.value=i; opt.textContent='Monitor '+(i+1);
+    opt.value=i;
+    const sz=dispSizes[i];
+    opt.textContent='Monitor '+(i+1)+(sz?' ('+sz[0]+'x'+sz[1]+')':'');
     if(i===curDisp)opt.selected=true;
     dispSel.appendChild(opt);
   }

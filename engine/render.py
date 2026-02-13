@@ -41,6 +41,10 @@ class RenderEngine:
         modes = pygame.display.list_modes()
         DISPLAY["modes"] = [[m[0], m[1]] for m in modes] if modes else [[1280, 720]]
         DISPLAY["num_displays"] = num_disp
+        try:
+            DISPLAY["display_sizes"] = [list(s) for s in pygame.display.get_desktop_sizes()]
+        except Exception:
+            DISPLAY["display_sizes"] = []
 
         def create_window():
             nonlocal w, h
