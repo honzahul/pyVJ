@@ -208,7 +208,10 @@ class MidiEngine:
                         if is_release and rmode == "gate":
                             st.gate_states.pop(route["id"], None)
                             st.recalc_gate_levels()
-                            if otype == "param" and otarget in config["params"]:
+                            if otype == "trigger" and otarget in config["triggers"]:
+                                # Reset to remaining gate level (other held notes) or 0
+                                config["triggers"][otarget]["value"] = st.trigger_gate_levels.get(otarget, 0.0)
+                            elif otype == "param" and otarget in config["params"]:
                                 p = config["params"][otarget]
                                 p["value"] = p["min"]
                                 st.broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
