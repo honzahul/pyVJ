@@ -198,8 +198,11 @@ void main(){
             speed_mul = normal_speed * (1.0 - slow_val) + 0.15 * slow_val
             self.t += dt * speed_mul
 
-            for name, trig in config["triggers"].items():
-                trig["value"] *= trig["decay"]
+            # Process LFOs first (they may modulate envelopes)
+            st.process_lfos(dt)
+            # Process envelopes (may write to triggers/params)
+            st.process_envelopes(dt)
+            # Gate-level enforcement for direct gate->trigger routes
             for tname, level in st.trigger_gate_levels.items():
                 if tname in config["triggers"] and config["triggers"][tname]["value"] < level:
                     config["triggers"][tname]["value"] = level

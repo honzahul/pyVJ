@@ -72,11 +72,26 @@ class MidiEngine:
                     if msg.type == 'clock':
                         st.midi_clock_ticks[idx] = st.midi_clock_ticks.get(idx, 0) + 1
                         clock_key = f"dev:{idx}:clock"
+
+                        # Send raw clock ticks to LFO clock ports (before divider)
+                        raw_clock_routes = st.midi_route_index.get(clock_key, [])
+                        for route in raw_clock_routes:
+                            output = route["output"]
+                            if output.startswith("lfo:") and output.endswith(":clock"):
+                                otype, otarget = output.split(":", 1)
+                                lparts = otarget.split(":")
+                                if len(lparts) >= 2:
+                                    st._write_lfo_port(int(lparts[0]), "clock", 1.0)
+
                         clk_settings = config.get("clock_settings", {}).get(clock_key, {})
                         div_val = clk_settings.get("div", 24)
                         if div_val > 0 and st.midi_clock_ticks[idx] % div_val == 0:
                             routes = st.midi_route_index.get(clock_key, [])
                             for route in routes:
+                                output = route["output"]
+                                # Skip LFO clock routes (already handled above)
+                                if output.startswith("lfo:") and output.endswith(":clock"):
+                                    continue
                                 cond = route.get("condition", {})
                                 mode = cond.get("mode", "always")
                                 should_fire = True
@@ -90,15 +105,36 @@ class MidiEngine:
                                     should_fire = st.midi_counters[counter_key] == pos
                                     if st.midi_counters[counter_key] >= total:
                                         st.midi_counters[counter_key] = 0
-                                output = route["output"]
                                 otype, otarget = output.split(":", 1)
                                 if should_fire:
                                     if otype == "trigger" and otarget in config["triggers"]:
                                         config["triggers"][otarget]["value"] = 1.0
                                         st.broadcast_sync({"type": "trigger_fire", "name": otarget})
+                                    elif otype == "param" and otarget in config["params"]:
+                                        p = config["params"][otarget]
+                                        p["value"] = p["max"]
+                                        st.broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
                                     elif otype == "logic":
                                         parts = otarget.split(":")
                                         st.fire_logic_input(int(parts[0]), int(parts[1]), set())
+                                    elif otype == "env":
+                                        eparts = otarget.split(":")
+                                        if len(eparts) >= 2:
+                                            eid = int(eparts[0])
+                                            eport = eparts[1]
+                                            if eport == "trig":
+                                                st.fire_envelope_trigger(eid)
+                                            elif eport in ("amp", "atk", "rel"):
+                                                st._write_env_port(eid, eport, 1.0)
+                                    elif otype == "lfo":
+                                        lparts = otarget.split(":")
+                                        if len(lparts) >= 2:
+                                            lid = int(lparts[0])
+                                            lport = lparts[1]
+                                            if lport == "trig":
+                                                st._start_lfo(lid)
+                                            elif lport in ("amp", "rate"):
+                                                st._write_lfo_port(lid, lport, 1.0)
                             st.broadcast_sync({"type": "midi_activity", "key": clock_key, "value": 1.0})
                         continue
 
@@ -165,16 +201,30 @@ class MidiEngine:
                             activity_keys.add(range_info["key"])
                         rmode = route.get("mode", "trigger")
 
+                        output = route["output"]
+                        otype, otarget = output.split(":", 1)
+
                         is_release = is_note_off or (rmode == "gate" and midi_value == 0)
                         if is_release and rmode == "gate":
                             st.gate_states.pop(route["id"], None)
                             st.recalc_gate_levels()
-                            output = route["output"]
-                            otype, otarget = output.split(":", 1)
                             if otype == "param" and otarget in config["params"]:
                                 p = config["params"][otarget]
                                 p["value"] = p["min"]
                                 st.broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
+                            elif otype == "env":
+                                eparts = otarget.split(":")
+                                if len(eparts) >= 2 and eparts[1] == "trig":
+                                    st.gate_envelope(int(eparts[0]), False)
+                            elif otype == "logic":
+                                lparts = otarget.split(":")
+                                if len(lparts) >= 2:
+                                    st.gate_logic_input(int(lparts[0]), int(lparts[1]), False)
+                            elif otype == "lfo":
+                                lparts = otarget.split(":")
+                                if len(lparts) >= 2 and lparts[1] == "trig":
+                                    lfo_st = st._get_lfo_state(int(lparts[0]))
+                                    lfo_st["running"] = False
                             continue
                         if is_note_off:
                             continue
@@ -198,25 +248,49 @@ class MidiEngine:
                             low, high = range_info["low"], range_info["high"]
                             mapped = (midi_num - low) / max(1, high - low)
 
-                        output = route["output"]
-                        otype, otarget = output.split(":", 1)
-
                         if rmode == "gate" and should_fire:
                             st.gate_states[route["id"]] = mapped
                             st.recalc_gate_levels()
 
+                        # Bug 1 fix: all output types gated by should_fire
                         if should_fire:
                             if otype == "trigger" and otarget in config["triggers"]:
                                 config["triggers"][otarget]["value"] = mapped
                                 st.broadcast_sync({"type": "trigger_fire", "name": otarget})
-                            elif otype == "logic":
-                                parts = otarget.split(":")
-                                st.fire_logic_input(int(parts[0]), int(parts[1]), set())
-                        if otype == "param" and otarget in config["params"]:
-                            if rmode == "trigger" or should_fire:
+                            elif otype == "param" and otarget in config["params"]:
                                 p = config["params"][otarget]
                                 p["value"] = p["min"] + mapped * (p["max"] - p["min"])
                                 st.broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
+                            elif otype == "logic":
+                                parts = otarget.split(":")
+                                if rmode == "gate":
+                                    st.gate_logic_input(int(parts[0]), int(parts[1]), True)
+                                else:
+                                    st.fire_logic_input(int(parts[0]), int(parts[1]), set())
+                            elif otype == "env":
+                                eparts = otarget.split(":")
+                                if len(eparts) >= 2:
+                                    eid = int(eparts[0])
+                                    eport = eparts[1]
+                                    if eport == "trig":
+                                        if rmode == "gate":
+                                            st.gate_envelope(eid, True)
+                                        else:
+                                            st.fire_envelope_trigger(eid)
+                                    elif eport in ("amp", "atk", "rel"):
+                                        st._write_env_port(eid, eport, mapped)
+                            elif otype == "lfo":
+                                lparts = otarget.split(":")
+                                if len(lparts) >= 2:
+                                    lid = int(lparts[0])
+                                    lport = lparts[1]
+                                    if lport == "trig":
+                                        if rmode == "gate":
+                                            st._start_lfo(lid)
+                                        else:
+                                            st._start_lfo(lid)
+                                    elif lport in ("amp", "rate"):
+                                        st._write_lfo_port(lid, lport, mapped)
 
                     for ak in activity_keys:
                         st.broadcast_sync({"type": "midi_activity", "key": ak, "value": midi_value})
