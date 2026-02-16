@@ -33,12 +33,19 @@ trigger_gate_levels = {}
 
 # Logic gate states for combinatorial gate evaluation
 logic_gate_states = {}  # (node_id, slot) -> bool
+logic_output_gate = {}  # node_id -> bool (current output gate state)
 
 # Envelope runtime state
 envelope_states = {}  # env_id -> {phase, value, time, gate, peak, amp_mod, atk_mod, rel_mod}
 
 # LFO runtime state
 lfo_states = {}  # lfo_id -> {phase, running, value, amp_mod, rate_mod, clock_ticks, last_random}
+
+# Threshold runtime state
+threshold_states = {}  # thr_id -> {value, above}
+
+# Wire flash state (for one-shot node fires: logic, trigger-mode threshold)
+node_flash = {}  # "logic:{id}" or "thr:{id}" -> float (1.0 decays to 0.0)
 
 # Display
 display_change_pending = False
@@ -66,6 +73,8 @@ def _make_scene_data(sdef):
         "next_logic_id": 1,
         "next_env_id": 1,
         "next_lfo_id": 1,
+        "threshold_nodes": [],
+        "next_threshold_id": 1,
         "diagram_positions": {},
         "visible_outputs": [],
     }
@@ -154,6 +163,7 @@ def get_client_config():
         "logic_nodes": sd.get("logic_nodes", []),
         "envelope_nodes": sd.get("envelope_nodes", []),
         "lfo_nodes": sd.get("lfo_nodes", []),
+        "threshold_nodes": sd.get("threshold_nodes", []),
         "midi_ports": mido.get_input_names(),
         "midi_devices": config.get("midi_devices", []),
         "diagram_positions": sd.get("diagram_positions", {}),
@@ -253,6 +263,10 @@ def write_to_target(target, value):
                 _start_lfo(lid)
             elif port in ("amp", "rate", "clock"):
                 _write_lfo_port(lid, port, value)
+    elif otype == "thr":
+        tparts = otarget.split(":")
+        if len(tparts) >= 2:
+            _write_threshold_port(int(tparts[0]), tparts[1], value)
 
 
 def fire_logic_input(node_id, slot, visited):
@@ -290,21 +304,29 @@ def gate_logic_input(node_id, slot, gate_on):
             a_on = logic_gate_states.get((node_id, 0), False)
             b_on = logic_gate_states.get((node_id, 1), False)
             ltype = ln.get("type", "AND")
-            fire = False
+            result = False
             if ltype == "AND":
-                fire = a_on and b_on
+                result = a_on and b_on
             elif ltype == "OR":
-                fire = a_on or b_on
+                result = a_on or b_on
             elif ltype == "XOR":
-                fire = a_on != b_on
-            if fire and gate_on:
-                _fire_logic_outputs(ln, set())
+                result = a_on != b_on
+            mode = ln.get("mode", "gate")
+            if mode == "gate":
+                was_on = logic_output_gate.get(node_id, False)
+                if result != was_on:
+                    logic_output_gate[node_id] = result
+                    _gate_logic_outputs(ln, result)
+            else:
+                if result and gate_on:
+                    _fire_logic_outputs(ln, set())
             break
 
 
 def _fire_logic_outputs(ln, visited):
     """Fire all outputs of a logic node with condition evaluation (scope-aware)."""
     node_id = ln["id"]
+    node_flash[f"logic:{node_id}"] = 1.0
     outputs = ln.get("outputs", [])
     if not outputs and ln.get("output"):
         outputs = [{"target": ln["output"], "condition": ln.get("output_condition", {})}]
@@ -357,6 +379,82 @@ def _fire_logic_outputs(ln, visited):
                     _start_lfo(lid)
                 elif port in ("amp", "rate"):
                     _write_lfo_port(lid, port, 1.0)
+        elif lo_type == "thr":
+            tparts = lo_target.split(":")
+            if len(tparts) >= 2:
+                _write_threshold_port(int(tparts[0]), tparts[1], 1.0)
+
+
+def _gate_logic_outputs(ln, gate_on):
+    """Gate all outputs of a logic node on/off."""
+    node_id = ln["id"]
+    outputs = ln.get("outputs", [])
+    if not outputs and ln.get("output"):
+        outputs = [{"target": ln["output"], "condition": ln.get("output_condition", {})}]
+    for oi, out_entry in enumerate(outputs):
+        target = out_entry.get("target")
+        if not target:
+            continue
+        oc = out_entry.get("condition", {})
+        oc_mode = oc.get("mode", "always")
+        should_out = True
+        if oc_mode == "prob":
+            should_out = random.random() < oc.get("prob", 1.0)
+        elif oc_mode == "every":
+            if not gate_on:
+                continue
+            ck = ("logic_out", node_id, oi)
+            midi_counters[ck] = midi_counters.get(ck, 0) + 1
+            should_out = midi_counters[ck] == oc.get("every_pos", 1)
+            if midi_counters[ck] >= oc.get("every_total", 4):
+                midi_counters[ck] = 0
+        if not should_out:
+            continue
+        parts = target.split(":", 1)
+        if len(parts) < 2:
+            continue
+        otype, otarget = parts
+        if otype == "trigger":
+            t = find_trigger(otarget)
+            if t is not None:
+                t["value"] = 1.0 if gate_on else 0.0
+                if gate_on:
+                    broadcast_sync({"type": "trigger_fire", "name": otarget})
+        elif otype == "param":
+            p = find_param(otarget)
+            if p is not None:
+                p["value"] = p["max"] if gate_on else p["min"]
+                broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
+        elif otype == "logic":
+            lparts = otarget.split(":")
+            if len(lparts) >= 2:
+                gate_logic_input(int(lparts[0]), int(lparts[1]), gate_on)
+        elif otype == "env":
+            eparts = otarget.split(":")
+            if len(eparts) >= 2:
+                eid = int(eparts[0])
+                port = eparts[1]
+                if port == "trig":
+                    gate_envelope(eid, gate_on)
+                elif port in ("amp", "atk", "rel"):
+                    _write_env_port(eid, port, 1.0 if gate_on else 0.0)
+        elif otype == "lfo":
+            lparts = otarget.split(":")
+            if len(lparts) >= 2:
+                lid = int(lparts[0])
+                port = lparts[1]
+                if port == "trig":
+                    if gate_on:
+                        _start_lfo(lid)
+                    else:
+                        lst = _get_lfo_state(lid)
+                        lst["running"] = False
+                elif port in ("amp", "rate"):
+                    _write_lfo_port(lid, port, 1.0 if gate_on else 0.0)
+        elif otype == "thr":
+            tparts = otarget.split(":")
+            if len(tparts) >= 2:
+                _write_threshold_port(int(tparts[0]), tparts[1], 1.0 if gate_on else 0.0)
 
 
 # ---- Envelope processing ----
@@ -490,6 +588,10 @@ def _write_env_output(target, value):
         lparts = otarget.split(":")
         if len(lparts) >= 2:
             _write_lfo_port(int(lparts[0]), lparts[1], value)
+    elif otype == "thr":
+        tparts = otarget.split(":")
+        if len(tparts) >= 2:
+            _write_threshold_port(int(tparts[0]), tparts[1], value)
 
 
 # ---- LFO processing ----
@@ -617,6 +719,121 @@ def _write_lfo_output(target, value):
         lparts = otarget.split(":")
         if len(lparts) >= 2:
             _write_lfo_port(int(lparts[0]), lparts[1], value)
+    elif otype == "thr":
+        tparts = otarget.split(":")
+        if len(tparts) >= 2:
+            _write_threshold_port(int(tparts[0]), tparts[1], value)
+
+
+def decay_flashes(dt):
+    """Decay flash states for one-shot node fires."""
+    to_remove = []
+    for k in node_flash:
+        node_flash[k] = max(0.0, node_flash[k] - dt * 5.0)
+        if node_flash[k] <= 0:
+            to_remove.append(k)
+    for k in to_remove:
+        del node_flash[k]
+
+
+# ---- Threshold processing ----
+
+def _get_threshold_state(thr_id):
+    if thr_id not in threshold_states:
+        threshold_states[thr_id] = {"value": 0.0, "above": False}
+    return threshold_states[thr_id]
+
+
+def _write_threshold_port(thr_id, port, value):
+    if port == "val":
+        st = _get_threshold_state(thr_id)
+        st["value"] = value
+
+
+def process_thresholds():
+    """Per-frame threshold processing. Call after LFOs and envelopes."""
+    sd = get_active_scene_data()
+    for thr_node in sd.get("threshold_nodes", []):
+        thr_id = thr_node["id"]
+        st = _get_threshold_state(thr_id)
+        threshold = thr_node.get("threshold", 0.5)
+        was_above = st["above"]
+        is_above = st["value"] >= threshold
+        if is_above != was_above:
+            st["above"] = is_above
+            mode = thr_node.get("mode", "gate")
+            if mode == "trigger":
+                if is_above:
+                    _fire_threshold_outputs(thr_node, True)
+                    node_flash[f"thr:{thr_id}"] = 1.0
+            else:
+                _fire_threshold_outputs(thr_node, is_above)
+
+
+def _fire_threshold_outputs(node, gate_on):
+    """Fire all outputs of a threshold node on edge transition."""
+    node_id = node["id"]
+    for oi, out_entry in enumerate(node.get("outputs", [])):
+        target = out_entry.get("target")
+        if not target:
+            continue
+        oc = out_entry.get("condition", {})
+        oc_mode = oc.get("mode", "always")
+        should_out = True
+        if oc_mode == "prob":
+            should_out = random.random() < oc.get("prob", 1.0)
+        elif oc_mode == "every":
+            if not gate_on:
+                continue
+            ck = ("thr_out", node_id, oi)
+            midi_counters[ck] = midi_counters.get(ck, 0) + 1
+            should_out = midi_counters[ck] == oc.get("every_pos", 1)
+            if midi_counters[ck] >= oc.get("every_total", 4):
+                midi_counters[ck] = 0
+        if not should_out:
+            continue
+        parts = target.split(":", 1)
+        if len(parts) < 2:
+            continue
+        otype, otarget = parts
+        if otype == "trigger":
+            t = find_trigger(otarget)
+            if t is not None:
+                t["value"] = 1.0 if gate_on else 0.0
+                if gate_on:
+                    broadcast_sync({"type": "trigger_fire", "name": otarget})
+        elif otype == "param":
+            p = find_param(otarget)
+            if p is not None:
+                p["value"] = p["max"] if gate_on else p["min"]
+                broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
+        elif otype == "logic":
+            lparts = otarget.split(":")
+            if len(lparts) >= 2:
+                gate_logic_input(int(lparts[0]), int(lparts[1]), gate_on)
+        elif otype == "env":
+            eparts = otarget.split(":")
+            if len(eparts) >= 2:
+                eid = int(eparts[0])
+                port = eparts[1]
+                if port == "trig":
+                    gate_envelope(eid, gate_on)
+                elif port in ("amp", "atk", "rel"):
+                    _write_env_port(eid, port, 1.0 if gate_on else 0.0)
+        elif otype == "lfo":
+            lparts = otarget.split(":")
+            if len(lparts) >= 2:
+                lid = int(lparts[0])
+                port = lparts[1]
+                if port == "trig":
+                    if gate_on:
+                        _start_lfo(lid)
+                elif port in ("amp", "rate"):
+                    _write_lfo_port(lid, port, 1.0 if gate_on else 0.0)
+        elif otype == "thr":
+            tparts = otarget.split(":")
+            if len(tparts) >= 2:
+                _write_threshold_port(int(tparts[0]), tparts[1], 1.0 if gate_on else 0.0)
 
 
 def migrate_config(saved):

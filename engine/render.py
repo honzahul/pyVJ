@@ -180,6 +180,7 @@ void main(){
 
         clock = pygame.time.Clock()
         self.last_time = time.time()
+        state_broadcast_timer = 0.0
 
         while self.running:
             for ev in pygame.event.get():
@@ -223,11 +224,68 @@ void main(){
             st.process_lfos(dt)
             # Process envelopes (may write to triggers/params)
             st.process_envelopes(dt)
+            # Process thresholds (after LFOs and envelopes)
+            st.process_thresholds()
+            # Decay wire flash states
+            st.decay_flashes(dt)
             # Gate-level enforcement for direct gate->trigger routes
             for tname, level in st.trigger_gate_levels.items():
                 t = st.find_trigger(tname)
                 if t is not None and t["value"] < level:
                     t["value"] = level
+
+            # Per-scene data (needed for both broadcast and uniforms)
+            sd = st.get_active_scene_data()
+
+            # Periodic UI state broadcast (~15 fps)
+            state_broadcast_timer += dt
+            if state_broadcast_timer >= 0.066 and st.connected_ws:
+                state_broadcast_timer = 0.0
+                state_params = {}
+                for k, v in config["params"].items():
+                    state_params[k] = round(v["value"], 4)
+                state_triggers = {}
+                for k, v in config["triggers"].items():
+                    state_triggers[k] = round(v["value"], 4)
+                for k, v in sd.get("params", {}).items():
+                    state_params[k] = round(v["value"], 4)
+                for k, v in sd.get("triggers", {}).items():
+                    state_triggers[k] = round(v["value"], 4)
+                # Wire activity for diagram visualization
+                wire_act = {}
+                for logic_node in sd.get("logic_nodes", []):
+                    lid = logic_node["id"]
+                    if logic_node.get("mode", "gate") == "gate" and st.logic_output_gate.get(lid, False):
+                        wire_act[f"logic:{lid}"] = 1.0
+                for env_node in sd.get("envelope_nodes", []):
+                    eid = env_node["id"]
+                    est = st.envelope_states.get(eid)
+                    if est and est["phase"] != "idle":
+                        val = est["value"] * env_node.get("amp", 1.0) * est.get("amp_mod", 1.0)
+                        wire_act[f"env:{eid}"] = round(max(0.0, min(1.0, val)), 3)
+                for lfo_node in sd.get("lfo_nodes", []):
+                    lid = lfo_node["id"]
+                    lst = st.lfo_states.get(lid)
+                    if lst and lst["running"]:
+                        val = lst["value"] * lfo_node.get("amp", 1.0) * lst.get("amp_mod", 1.0)
+                        wire_act[f"lfo:{lid}"] = round(max(0.0, min(1.0, val)), 3)
+                for thr_node in sd.get("threshold_nodes", []):
+                    tid = thr_node["id"]
+                    if thr_node.get("mode", "gate") == "trigger":
+                        fv = st.node_flash.get(f"thr:{tid}", 0.0)
+                        if fv > 0.01:
+                            wire_act[f"thr:{tid}"] = round(fv, 3)
+                    else:
+                        tst = st.threshold_states.get(tid)
+                        if tst and tst["above"]:
+                            wire_act[f"thr:{tid}"] = 1.0
+                for k, v in list(st.node_flash.items()):
+                    if v > 0.01 and k not in wire_act:
+                        wire_act[k] = round(v, 3)
+                for rid, val in st.gate_states.items():
+                    if val > 0:
+                        wire_act[f"route:{rid}"] = round(val, 3)
+                st.broadcast_sync({"type": "state", "params": state_params, "triggers": state_triggers, "wires": wire_act})
 
             # Global uniforms
             su('t', self.t)
@@ -243,7 +301,6 @@ void main(){
             su('noi', config["triggers"]["noise"]["value"])
 
             # Per-scene uniforms (dynamic from uniform map)
-            sd = st.get_active_scene_data()
             umap = uniform_maps.get(active_scene, {"params": {}, "triggers": {}})
             for pname, uniform_name in umap["params"].items():
                 val = sd.get("params", {}).get(pname, {}).get("value", 0.0)

@@ -54,6 +54,8 @@ def main():
                     sd["next_logic_id"] = saved_sd.get("next_logic_id", 1)
                     sd["next_env_id"] = saved_sd.get("next_env_id", 1)
                     sd["next_lfo_id"] = saved_sd.get("next_lfo_id", 1)
+                    sd["threshold_nodes"] = saved_sd.get("threshold_nodes", [])
+                    sd["next_threshold_id"] = saved_sd.get("next_threshold_id", 1)
                     sd["diagram_positions"] = saved_sd.get("diagram_positions", {})
                     sd["visible_outputs"] = saved_sd.get("visible_outputs", [])
 

@@ -157,7 +157,7 @@ async def websocket_endpoint(ws: WebSocket):
                 sd = config["scene_data"][config["scene"]]
                 ltype = data.get("type", "AND")
                 lid = sd.get("next_logic_id", 1)
-                node = {"id": lid, "type": ltype, "outputs": [], "window": 100}
+                node = {"id": lid, "type": ltype, "mode": "gate", "outputs": [], "window": 100}
                 sd.setdefault("logic_nodes", []).append(node)
                 sd["next_logic_id"] = lid + 1
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
@@ -173,11 +173,14 @@ async def websocket_endpoint(ws: WebSocket):
                     n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
                 for n in sd.get("lfo_nodes", []):
                     n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
+                for n in sd.get("threshold_nodes", []):
+                    n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
                 st.rebuild_route_index()
                 st.logic_fire_times.pop((lid, 0), None)
                 st.logic_fire_times.pop((lid, 1), None)
                 st.logic_gate_states.pop((lid, 0), None)
                 st.logic_gate_states.pop((lid, 1), None)
+                st.logic_output_gate.pop(lid, None)
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "logic_set":
                 sd = config["scene_data"][config["scene"]]
@@ -186,8 +189,10 @@ async def websocket_endpoint(ws: WebSocket):
                     if n["id"] == lid:
                         if "type" in data: n["type"] = data["type"]
                         if "window" in data: n["window"] = int(data["window"])
+                        if "mode" in data: n["mode"] = data["mode"] if data["mode"] in ("gate", "trigger") else "gate"
                         st.logic_fire_times.pop((lid, 0), None)
                         st.logic_fire_times.pop((lid, 1), None)
+                        st.logic_output_gate.pop(lid, None)
                         break
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "logic_add_output":
@@ -243,6 +248,8 @@ async def websocket_endpoint(ws: WebSocket):
                 for n in sd.get("envelope_nodes", []):
                     n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
                 for n in sd.get("lfo_nodes", []):
+                    n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
+                for n in sd.get("threshold_nodes", []):
                     n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
                 st.rebuild_route_index()
                 st.envelope_states.pop(eid, None)
@@ -311,6 +318,8 @@ async def websocket_endpoint(ws: WebSocket):
                     n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
                 for n in sd.get("lfo_nodes", []):
                     n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
+                for n in sd.get("threshold_nodes", []):
+                    n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
                 st.rebuild_route_index()
                 st.lfo_states.pop(lid, None)
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
@@ -354,6 +363,74 @@ async def websocket_endpoint(ws: WebSocket):
                         "every_pos": int(data.get("every_pos", 1)), "every_total": int(data.get("every_total", 4))}
                 for n in sd.get("lfo_nodes", []):
                     if n["id"] == lid:
+                        for o in n.get("outputs", []):
+                            if o["target"] == target:
+                                o["condition"] = cond
+                                break
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            # ---- Threshold CRUD ----
+            elif cmd == "thr_create":
+                sd = config["scene_data"][config["scene"]]
+                tid = sd.get("next_threshold_id", 1)
+                node = {"id": tid, "threshold": 0.5, "mode": "gate", "outputs": []}
+                sd.setdefault("threshold_nodes", []).append(node)
+                sd["next_threshold_id"] = tid + 1
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "thr_delete":
+                sd = config["scene_data"][config["scene"]]
+                tid = int(data["id"])
+                sd["threshold_nodes"] = [n for n in sd.get("threshold_nodes", []) if n["id"] != tid]
+                prefix = f"thr:{tid}:"
+                sd["midi_routes"] = [r for r in sd.get("midi_routes", []) if not r["output"].startswith(prefix)]
+                for n in sd.get("logic_nodes", []):
+                    n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
+                for n in sd.get("envelope_nodes", []):
+                    n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
+                for n in sd.get("lfo_nodes", []):
+                    n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
+                for n in sd.get("threshold_nodes", []):
+                    n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
+                st.rebuild_route_index()
+                st.threshold_states.pop(tid, None)
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "thr_set":
+                sd = config["scene_data"][config["scene"]]
+                tid = int(data["id"])
+                for n in sd.get("threshold_nodes", []):
+                    if n["id"] == tid:
+                        if "threshold" in data: n["threshold"] = float(data["threshold"])
+                        if "mode" in data: n["mode"] = data["mode"] if data["mode"] in ("gate", "trigger") else "gate"
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "thr_add_output":
+                sd = config["scene_data"][config["scene"]]
+                tid = int(data["id"])
+                target = data["target"]
+                for n in sd.get("threshold_nodes", []):
+                    if n["id"] == tid:
+                        outputs = n.setdefault("outputs", [])
+                        if not any(o["target"] == target for o in outputs):
+                            outputs.append({"target": target, "condition": {}})
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "thr_remove_output":
+                sd = config["scene_data"][config["scene"]]
+                tid = int(data["id"])
+                target = data["target"]
+                for n in sd.get("threshold_nodes", []):
+                    if n["id"] == tid:
+                        n["outputs"] = [o for o in n.get("outputs", []) if o["target"] != target]
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "thr_set_output_condition":
+                sd = config["scene_data"][config["scene"]]
+                tid = int(data["id"])
+                target = data["target"]
+                cond = {"mode": data.get("mode", "always"), "prob": float(data.get("prob", 0.5)),
+                        "every_pos": int(data.get("every_pos", 1)), "every_total": int(data.get("every_total", 4))}
+                for n in sd.get("threshold_nodes", []):
+                    if n["id"] == tid:
                         for o in n.get("outputs", []):
                             if o["target"] == target:
                                 o["condition"] = cond
@@ -443,10 +520,12 @@ def _build_save_data(config, DISPLAY):
             "logic_nodes": sd.get("logic_nodes", []),
             "envelope_nodes": sd.get("envelope_nodes", []),
             "lfo_nodes": sd.get("lfo_nodes", []),
+            "threshold_nodes": sd.get("threshold_nodes", []),
             "next_route_id": sd.get("next_route_id", 1),
             "next_logic_id": sd.get("next_logic_id", 1),
             "next_env_id": sd.get("next_env_id", 1),
             "next_lfo_id": sd.get("next_lfo_id", 1),
+            "next_threshold_id": sd.get("next_threshold_id", 1),
             "diagram_positions": sd.get("diagram_positions", {}),
             "visible_outputs": sd.get("visible_outputs", []),
         }
@@ -478,10 +557,12 @@ def _apply_config(config, saved, DISPLAY):
                 sd["logic_nodes"] = saved_sd.get("logic_nodes", [])
                 sd["envelope_nodes"] = saved_sd.get("envelope_nodes", [])
                 sd["lfo_nodes"] = saved_sd.get("lfo_nodes", [])
+                sd["threshold_nodes"] = saved_sd.get("threshold_nodes", [])
                 sd["next_route_id"] = saved_sd.get("next_route_id", 1)
                 sd["next_logic_id"] = saved_sd.get("next_logic_id", 1)
                 sd["next_env_id"] = saved_sd.get("next_env_id", 1)
                 sd["next_lfo_id"] = saved_sd.get("next_lfo_id", 1)
+                sd["next_threshold_id"] = saved_sd.get("next_threshold_id", 1)
                 sd["diagram_positions"] = saved_sd.get("diagram_positions", {})
                 sd["visible_outputs"] = saved_sd.get("visible_outputs", [])
 
