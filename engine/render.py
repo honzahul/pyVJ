@@ -11,12 +11,32 @@ import moderngl
 import numpy as np
 
 import config.state as st
+from scenes import get_all_scenes, get_scene
 
 _SHADER_DIR = Path(__file__).parent.parent / "shaders"
 
 
 def _load_shader(name):
     return (_SHADER_DIR / f"{name}.glsl").read_text()
+
+
+def _load_scene_shader(scene_name):
+    """Concatenate header + scene + footer into a complete fragment shader."""
+    header = (_SHADER_DIR / "_header.glsl").read_text()
+    sdef = get_scene(scene_name)
+    scene = (_SHADER_DIR / sdef["shader"]).read_text()
+    footer = (_SHADER_DIR / "_footer.glsl").read_text()
+    return header + "\n" + scene + "\n" + footer
+
+
+def _build_uniform_map(sdef):
+    """Build mapping from param/trigger names to their uniform names."""
+    umap = {"params": {}, "triggers": {}}
+    for pname, pinfo in sdef.get("params", {}).items():
+        umap["params"][pname] = pinfo["uniform"]
+    for tname, tinfo in sdef.get("triggers", {}).items():
+        umap["triggers"][tname] = tinfo["uniform"]
+    return umap
 
 
 class RenderEngine:
@@ -71,23 +91,24 @@ class RenderEngine:
         ctx = moderngl.create_context()
 
         vertex_shader = _load_shader("vertex")
-        shader_sources = {
-            "clouds": _load_shader("clouds"),
-            "city": _load_shader("city"),
-            "forest": _load_shader("forest"),
-            "planet": _load_shader("planet"),
-        }
+
+        # Dynamic shader loading from scene registry
         progs = {}
         vaos = {}
+        uniform_maps = {}
         vbo = ctx.buffer(np.array([-1, -1, 1, -1, -1, 1, 1, 1], dtype='f4').tobytes())
-        for name, frag in shader_sources.items():
+
+        for scene_name in get_all_scenes():
+            sdef = get_scene(scene_name)
             try:
+                frag = _load_scene_shader(scene_name)
                 p = ctx.program(vertex_shader=vertex_shader, fragment_shader=frag)
-                progs[name] = p
-                vaos[name] = ctx.simple_vertex_array(p, vbo, 'in_pos')
-                print(f"Shader '{name}' compiled OK")
+                progs[scene_name] = p
+                vaos[scene_name] = ctx.simple_vertex_array(p, vbo, 'in_pos')
+                uniform_maps[scene_name] = _build_uniform_map(sdef)
+                print(f"Shader '{scene_name}' compiled OK")
             except Exception as e:
-                print(f"SHADER ERROR ({name}): {e}")
+                print(f"SHADER ERROR ({scene_name}): {e}")
 
         if not progs:
             pygame.quit()
@@ -204,9 +225,11 @@ void main(){
             st.process_envelopes(dt)
             # Gate-level enforcement for direct gate->trigger routes
             for tname, level in st.trigger_gate_levels.items():
-                if tname in config["triggers"] and config["triggers"][tname]["value"] < level:
-                    config["triggers"][tname]["value"] = level
+                t = st.find_trigger(tname)
+                if t is not None and t["value"] < level:
+                    t["value"] = level
 
+            # Global uniforms
             su('t', self.t)
             su('fogA', p["fog"]["value"])
             su('zm', p["zoom"]["value"])
@@ -218,15 +241,19 @@ void main(){
             su('corrupt', config["triggers"]["corrupt"]["value"])
             su('displace', config["triggers"]["displace"]["value"])
             su('noi', config["triggers"]["noise"]["value"])
-            su('cloudcover', p["cloudcover"]["value"])
-            su('cloudspeed', p["cloudspeed"]["value"])
-            su('edgeglow', p["edgeglow"]["value"])
-            su('edgepulse', config["triggers"]["edgepulse"]["value"])
-            su('edgespeed', p["edgespeed"]["value"])
-            su('orbs', config["triggers"]["orbs"]["value"])
-            su('orbspeed', p["orbspeed"]["value"])
-            su('rays', config["triggers"]["rays"]["value"])
-            su('morph', p["morph"]["value"])
+
+            # Per-scene uniforms (dynamic from uniform map)
+            sd = st.get_active_scene_data()
+            umap = uniform_maps.get(active_scene, {"params": {}, "triggers": {}})
+            for pname, uniform_name in umap["params"].items():
+                val = sd.get("params", {}).get(pname, {}).get("value", 0.0)
+                su(uniform_name, val)
+            for tname, uniform_name in umap["triggers"].items():
+                val = sd.get("triggers", {}).get(tname, {}).get("value", 0.0)
+                su(uniform_name, val)
+
+            # Scene desaturation
+            su('u_desat', get_scene(active_scene).get("desat", 1.0))
 
             fbo.use()
             ctx.viewport = (0, 0, rw, rh)

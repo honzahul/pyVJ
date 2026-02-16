@@ -6,9 +6,9 @@ import os
 from fastapi import WebSocket, WebSocketDisconnect
 
 import config.state as st
-from config.defaults import SCENES
 from config.state import get_client_config
 from server.app import app
+from scenes import get_all_scenes
 
 
 @app.websocket("/ws")
@@ -24,21 +24,23 @@ async def websocket_endpoint(ws: WebSocket):
             cmd = data.get("cmd")
             if cmd == "set_scene":
                 name = data["name"]
-                if name in SCENES:
+                if name in get_all_scenes():
                     config["scene"] = name
-                    st.broadcast_sync({"type": "scene", "name": name})
+                    st.rebuild_route_index()
+                    st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "set_param":
                 name = data["name"]
-                if name in config["params"]:
-                    config["params"][name]["value"] = float(data["value"])
+                p = st.find_param(name)
+                if p is not None:
+                    p["value"] = float(data["value"])
             elif cmd == "fire_trigger":
                 name = data["name"]
-                if name in config["triggers"]:
-                    # Toggle behavior: if > 0.5, set to 0; otherwise set to 1
-                    if config["triggers"][name]["value"] > 0.5:
-                        config["triggers"][name]["value"] = 0.0
+                t = st.find_trigger(name)
+                if t is not None:
+                    if t["value"] > 0.5:
+                        t["value"] = 0.0
                     else:
-                        config["triggers"][name]["value"] = 1.0
+                        t["value"] = 1.0
             elif cmd == "set_display":
                 if "width" in data: DISPLAY["width"] = int(data["width"])
                 if "height" in data: DISPLAY["height"] = int(data["height"])
@@ -70,9 +72,11 @@ async def websocket_endpoint(ws: WebSocket):
                     inputs = config.get("midi_inputs", [])
                     if old_key in inputs and new_key not in inputs:
                         config["midi_inputs"] = [new_key if i == old_key else i for i in inputs]
-                        for r in config.get("midi_routes", []):
-                            if r["input"] == old_key:
-                                r["input"] = new_key
+                        # Update routes in ALL scenes
+                        for sd in config["scene_data"].values():
+                            for r in sd.get("midi_routes", []):
+                                if r["input"] == old_key:
+                                    r["input"] = new_key
                         st.rebuild_route_index()
                         aliases = config.get("input_aliases", {})
                         if old_key in aliases:
@@ -80,38 +84,43 @@ async def websocket_endpoint(ws: WebSocket):
                         cs = config.get("clock_settings", {})
                         if old_key in cs:
                             cs[new_key] = cs.pop(old_key)
-                        dp = config.get("diagram_positions", {})
-                        old_pk = f"input:{old_key}"
-                        new_pk = f"input:{new_key}"
-                        if old_pk in dp:
-                            dp[new_pk] = dp.pop(old_pk)
+                        # Update positions in ALL scenes
+                        for sd in config["scene_data"].values():
+                            dp = sd.get("diagram_positions", {})
+                            old_pk = f"input:{old_key}"
+                            new_pk = f"input:{new_key}"
+                            if old_pk in dp:
+                                dp[new_pk] = dp.pop(old_pk)
                         st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "route_create":
+                sd = config["scene_data"][config["scene"]]
                 inp = data["input"]
                 output = data["output"]
-                dup = any(r["input"] == inp and r["output"] == output for r in config.get("midi_routes", []))
+                dup = any(r["input"] == inp and r["output"] == output for r in sd.get("midi_routes", []))
                 if not dup:
-                    rid = config.get("next_route_id", 1)
+                    rid = sd.get("next_route_id", 1)
                     route = {
                         "id": rid, "input": inp, "output": output,
                         "mode": data.get("mode", "trigger"),
                         "condition": {"mode": "always", "prob": 0.5, "every_pos": 1, "every_total": 4}
                     }
-                    config.setdefault("midi_routes", []).append(route)
-                    config["next_route_id"] = rid + 1
+                    sd.setdefault("midi_routes", []).append(route)
+                    sd["next_route_id"] = rid + 1
                     st.rebuild_route_index()
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "route_delete":
+                sd = config["scene_data"][config["scene"]]
                 rid = int(data["id"])
-                config["midi_routes"] = [r for r in config.get("midi_routes", []) if r["id"] != rid]
+                sd["midi_routes"] = [r for r in sd.get("midi_routes", []) if r["id"] != rid]
                 st.midi_counters.pop(rid, None)
                 st.gate_states.pop(rid, None)
                 st.recalc_gate_levels()
                 st.rebuild_route_index()
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "route_set_condition":
+                sd = config["scene_data"][config["scene"]]
                 rid = int(data["id"])
-                for r in config.get("midi_routes", []):
+                for r in sd.get("midi_routes", []):
                     if r["id"] == rid:
                         r["condition"] = {
                             "mode": data.get("mode", "always"),
@@ -132,33 +141,37 @@ async def websocket_endpoint(ws: WebSocket):
                 key = data["key"]
                 inputs = config.get("midi_inputs", [])
                 config["midi_inputs"] = [i for i in inputs if i != key]
-                removed_ids = [r["id"] for r in config.get("midi_routes", []) if r["input"] == key]
-                config["midi_routes"] = [r for r in config.get("midi_routes", []) if r["input"] != key]
-                for rid in removed_ids:
-                    st.midi_counters.pop(rid, None)
-                    st.gate_states.pop(rid, None)
+                # Remove routes referencing this input in ALL scenes
+                for sd in config["scene_data"].values():
+                    removed_ids = [r["id"] for r in sd.get("midi_routes", []) if r["input"] == key]
+                    sd["midi_routes"] = [r for r in sd.get("midi_routes", []) if r["input"] != key]
+                    for rid in removed_ids:
+                        st.midi_counters.pop(rid, None)
+                        st.gate_states.pop(rid, None)
                 st.recalc_gate_levels()
                 config.get("clock_settings", {}).pop(key, None)
                 config.get("input_aliases", {}).pop(key, None)
                 st.rebuild_route_index()
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "logic_create":
+                sd = config["scene_data"][config["scene"]]
                 ltype = data.get("type", "AND")
-                lid = config.get("next_logic_id", 1)
+                lid = sd.get("next_logic_id", 1)
                 node = {"id": lid, "type": ltype, "outputs": [], "window": 100}
-                config.setdefault("logic_nodes", []).append(node)
-                config["next_logic_id"] = lid + 1
+                sd.setdefault("logic_nodes", []).append(node)
+                sd["next_logic_id"] = lid + 1
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "logic_delete":
+                sd = config["scene_data"][config["scene"]]
                 lid = int(data["id"])
-                config["logic_nodes"] = [n for n in config.get("logic_nodes", []) if n["id"] != lid]
+                sd["logic_nodes"] = [n for n in sd.get("logic_nodes", []) if n["id"] != lid]
                 prefix = f"logic:{lid}:"
-                config["midi_routes"] = [r for r in config.get("midi_routes", []) if not r["output"].startswith(prefix)]
-                for n in config.get("logic_nodes", []):
+                sd["midi_routes"] = [r for r in sd.get("midi_routes", []) if not r["output"].startswith(prefix)]
+                for n in sd.get("logic_nodes", []):
                     n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
-                for n in config.get("envelope_nodes", []):
+                for n in sd.get("envelope_nodes", []):
                     n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
-                for n in config.get("lfo_nodes", []):
+                for n in sd.get("lfo_nodes", []):
                     n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
                 st.rebuild_route_index()
                 st.logic_fire_times.pop((lid, 0), None)
@@ -167,8 +180,9 @@ async def websocket_endpoint(ws: WebSocket):
                 st.logic_gate_states.pop((lid, 1), None)
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "logic_set":
+                sd = config["scene_data"][config["scene"]]
                 lid = int(data["id"])
-                for n in config.get("logic_nodes", []):
+                for n in sd.get("logic_nodes", []):
                     if n["id"] == lid:
                         if "type" in data: n["type"] = data["type"]
                         if "window" in data: n["window"] = int(data["window"])
@@ -177,9 +191,10 @@ async def websocket_endpoint(ws: WebSocket):
                         break
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "logic_add_output":
+                sd = config["scene_data"][config["scene"]]
                 lid = int(data["id"])
                 target = data["target"]
-                for n in config.get("logic_nodes", []):
+                for n in sd.get("logic_nodes", []):
                     if n["id"] == lid:
                         outputs = n.setdefault("outputs", [])
                         if not any(o["target"] == target for o in outputs):
@@ -187,19 +202,21 @@ async def websocket_endpoint(ws: WebSocket):
                         break
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "logic_remove_output":
+                sd = config["scene_data"][config["scene"]]
                 lid = int(data["id"])
                 target = data["target"]
-                for n in config.get("logic_nodes", []):
+                for n in sd.get("logic_nodes", []):
                     if n["id"] == lid:
                         n["outputs"] = [o for o in n.get("outputs", []) if o["target"] != target]
                         break
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "logic_set_output_condition":
+                sd = config["scene_data"][config["scene"]]
                 lid = int(data["id"])
                 target = data["target"]
                 cond = {"mode": data.get("mode", "always"), "prob": float(data.get("prob", 0.5)),
                         "every_pos": int(data.get("every_pos", 1)), "every_total": int(data.get("every_total", 4))}
-                for n in config.get("logic_nodes", []):
+                for n in sd.get("logic_nodes", []):
                     if n["id"] == lid:
                         for o in n.get("outputs", []):
                             if o["target"] == target:
@@ -209,28 +226,31 @@ async def websocket_endpoint(ws: WebSocket):
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             # ---- Envelope CRUD ----
             elif cmd == "env_create":
-                eid = config.get("next_env_id", 1)
+                sd = config["scene_data"][config["scene"]]
+                eid = sd.get("next_env_id", 1)
                 node = {"id": eid, "attack": 100, "release": 500, "amp": 1.0, "outputs": []}
-                config.setdefault("envelope_nodes", []).append(node)
-                config["next_env_id"] = eid + 1
+                sd.setdefault("envelope_nodes", []).append(node)
+                sd["next_env_id"] = eid + 1
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "env_delete":
+                sd = config["scene_data"][config["scene"]]
                 eid = int(data["id"])
-                config["envelope_nodes"] = [n for n in config.get("envelope_nodes", []) if n["id"] != eid]
+                sd["envelope_nodes"] = [n for n in sd.get("envelope_nodes", []) if n["id"] != eid]
                 prefix = f"env:{eid}:"
-                config["midi_routes"] = [r for r in config.get("midi_routes", []) if not r["output"].startswith(prefix)]
-                for n in config.get("logic_nodes", []):
+                sd["midi_routes"] = [r for r in sd.get("midi_routes", []) if not r["output"].startswith(prefix)]
+                for n in sd.get("logic_nodes", []):
                     n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
-                for n in config.get("envelope_nodes", []):
+                for n in sd.get("envelope_nodes", []):
                     n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
-                for n in config.get("lfo_nodes", []):
+                for n in sd.get("lfo_nodes", []):
                     n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
                 st.rebuild_route_index()
                 st.envelope_states.pop(eid, None)
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "env_set":
+                sd = config["scene_data"][config["scene"]]
                 eid = int(data["id"])
-                for n in config.get("envelope_nodes", []):
+                for n in sd.get("envelope_nodes", []):
                     if n["id"] == eid:
                         if "attack" in data: n["attack"] = int(data["attack"])
                         if "release" in data: n["release"] = int(data["release"])
@@ -238,9 +258,10 @@ async def websocket_endpoint(ws: WebSocket):
                         break
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "env_add_output":
+                sd = config["scene_data"][config["scene"]]
                 eid = int(data["id"])
                 target = data["target"]
-                for n in config.get("envelope_nodes", []):
+                for n in sd.get("envelope_nodes", []):
                     if n["id"] == eid:
                         outputs = n.setdefault("outputs", [])
                         if not any(o["target"] == target for o in outputs):
@@ -248,19 +269,21 @@ async def websocket_endpoint(ws: WebSocket):
                         break
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "env_remove_output":
+                sd = config["scene_data"][config["scene"]]
                 eid = int(data["id"])
                 target = data["target"]
-                for n in config.get("envelope_nodes", []):
+                for n in sd.get("envelope_nodes", []):
                     if n["id"] == eid:
                         n["outputs"] = [o for o in n.get("outputs", []) if o["target"] != target]
                         break
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "env_set_output_condition":
+                sd = config["scene_data"][config["scene"]]
                 eid = int(data["id"])
                 target = data["target"]
                 cond = {"mode": data.get("mode", "always"), "prob": float(data.get("prob", 0.5)),
                         "every_pos": int(data.get("every_pos", 1)), "every_total": int(data.get("every_total", 4))}
-                for n in config.get("envelope_nodes", []):
+                for n in sd.get("envelope_nodes", []):
                     if n["id"] == eid:
                         for o in n.get("outputs", []):
                             if o["target"] == target:
@@ -270,28 +293,31 @@ async def websocket_endpoint(ws: WebSocket):
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             # ---- LFO CRUD ----
             elif cmd == "lfo_create":
-                lid = config.get("next_lfo_id", 1)
+                sd = config["scene_data"][config["scene"]]
+                lid = sd.get("next_lfo_id", 1)
                 node = {"id": lid, "wave": "sine", "rate": 1.0, "sync": False, "div": 24, "amp": 1.0, "outputs": []}
-                config.setdefault("lfo_nodes", []).append(node)
-                config["next_lfo_id"] = lid + 1
+                sd.setdefault("lfo_nodes", []).append(node)
+                sd["next_lfo_id"] = lid + 1
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "lfo_delete":
+                sd = config["scene_data"][config["scene"]]
                 lid = int(data["id"])
-                config["lfo_nodes"] = [n for n in config.get("lfo_nodes", []) if n["id"] != lid]
+                sd["lfo_nodes"] = [n for n in sd.get("lfo_nodes", []) if n["id"] != lid]
                 prefix = f"lfo:{lid}:"
-                config["midi_routes"] = [r for r in config.get("midi_routes", []) if not r["output"].startswith(prefix)]
-                for n in config.get("logic_nodes", []):
+                sd["midi_routes"] = [r for r in sd.get("midi_routes", []) if not r["output"].startswith(prefix)]
+                for n in sd.get("logic_nodes", []):
                     n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
-                for n in config.get("envelope_nodes", []):
+                for n in sd.get("envelope_nodes", []):
                     n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
-                for n in config.get("lfo_nodes", []):
+                for n in sd.get("lfo_nodes", []):
                     n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
                 st.rebuild_route_index()
                 st.lfo_states.pop(lid, None)
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "lfo_set":
+                sd = config["scene_data"][config["scene"]]
                 lid = int(data["id"])
-                for n in config.get("lfo_nodes", []):
+                for n in sd.get("lfo_nodes", []):
                     if n["id"] == lid:
                         if "wave" in data: n["wave"] = data["wave"]
                         if "rate" in data: n["rate"] = float(data["rate"])
@@ -301,9 +327,10 @@ async def websocket_endpoint(ws: WebSocket):
                         break
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "lfo_add_output":
+                sd = config["scene_data"][config["scene"]]
                 lid = int(data["id"])
                 target = data["target"]
-                for n in config.get("lfo_nodes", []):
+                for n in sd.get("lfo_nodes", []):
                     if n["id"] == lid:
                         outputs = n.setdefault("outputs", [])
                         if not any(o["target"] == target for o in outputs):
@@ -311,19 +338,21 @@ async def websocket_endpoint(ws: WebSocket):
                         break
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "lfo_remove_output":
+                sd = config["scene_data"][config["scene"]]
                 lid = int(data["id"])
                 target = data["target"]
-                for n in config.get("lfo_nodes", []):
+                for n in sd.get("lfo_nodes", []):
                     if n["id"] == lid:
                         n["outputs"] = [o for o in n.get("outputs", []) if o["target"] != target]
                         break
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "lfo_set_output_condition":
+                sd = config["scene_data"][config["scene"]]
                 lid = int(data["id"])
                 target = data["target"]
                 cond = {"mode": data.get("mode", "always"), "prob": float(data.get("prob", 0.5)),
                         "every_pos": int(data.get("every_pos", 1)), "every_total": int(data.get("every_total", 4))}
-                for n in config.get("lfo_nodes", []):
+                for n in sd.get("lfo_nodes", []):
                     if n["id"] == lid:
                         for o in n.get("outputs", []):
                             if o["target"] == target:
@@ -364,26 +393,14 @@ async def websocket_endpoint(ws: WebSocket):
                 cs[key] = {"div": div_val}
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "save_positions":
-                config["diagram_positions"] = data.get("positions", {})
+                sd = config["scene_data"].get(config["scene"])
+                if sd is not None:
+                    sd["diagram_positions"] = data.get("positions", {})
+                    sd["visible_outputs"] = data.get("visible_outputs", sd.get("visible_outputs", []))
             elif cmd == "save_config":
+                save_data = _build_save_data(config, DISPLAY)
                 with open("midi_visual_config.json", "w") as f:
-                    json.dump({"scene": config.get("scene", "clouds"),
-                               "params": {k: v["value"] for k, v in config["params"].items()},
-                               "midi_routes": config.get("midi_routes", []),
-                               "midi_inputs": config.get("midi_inputs", []),
-                               "next_route_id": config.get("next_route_id", 1),
-                               "logic_nodes": config.get("logic_nodes", []),
-                               "next_logic_id": config.get("next_logic_id", 1),
-                               "envelope_nodes": config.get("envelope_nodes", []),
-                               "next_env_id": config.get("next_env_id", 1),
-                               "lfo_nodes": config.get("lfo_nodes", []),
-                               "next_lfo_id": config.get("next_lfo_id", 1),
-                               "midi_devices": config.get("midi_devices", []),
-                               "diagram_positions": config.get("diagram_positions", {}),
-                               "input_aliases": config.get("input_aliases", {}),
-                               "clock_settings": config.get("clock_settings", {}),
-                               "display_settings": {"width": DISPLAY["width"], "height": DISPLAY["height"],
-                                   "fullscreen": DISPLAY["fullscreen"], "display": DISPLAY.get("display", 0)}}, f, indent=2)
+                    json.dump(save_data, f, indent=2)
                 await ws.send_text(json.dumps({"type": "saved"}))
             elif cmd == "import_config":
                 saved = st.migrate_config(data.get("config", {}))
@@ -404,21 +421,72 @@ async def websocket_endpoint(ws: WebSocket):
         st.connected_ws.discard(ws)
 
 
+def _build_save_data(config, DISPLAY):
+    """Build the JSON-serializable save data."""
+    save_data = {
+        "scene": config.get("scene", "clouds"),
+        "params": {k: v["value"] for k, v in config["params"].items()},
+        "scene_data": {},
+        "midi_inputs": config.get("midi_inputs", []),
+        "midi_devices": config.get("midi_devices", []),
+        "input_aliases": config.get("input_aliases", {}),
+        "clock_settings": config.get("clock_settings", {}),
+        "display_settings": {
+            "width": DISPLAY["width"], "height": DISPLAY["height"],
+            "fullscreen": DISPLAY["fullscreen"], "display": DISPLAY.get("display", 0),
+        },
+    }
+    for scene_name, sd in config.get("scene_data", {}).items():
+        save_data["scene_data"][scene_name] = {
+            "params": {k: v["value"] for k, v in sd.get("params", {}).items()},
+            "midi_routes": sd.get("midi_routes", []),
+            "logic_nodes": sd.get("logic_nodes", []),
+            "envelope_nodes": sd.get("envelope_nodes", []),
+            "lfo_nodes": sd.get("lfo_nodes", []),
+            "next_route_id": sd.get("next_route_id", 1),
+            "next_logic_id": sd.get("next_logic_id", 1),
+            "next_env_id": sd.get("next_env_id", 1),
+            "next_lfo_id": sd.get("next_lfo_id", 1),
+            "diagram_positions": sd.get("diagram_positions", {}),
+            "visible_outputs": sd.get("visible_outputs", []),
+        }
+    return save_data
+
+
 def _apply_config(config, saved, DISPLAY):
     """Apply loaded/imported config data to the running config."""
+    from scenes import get_all_scenes
+
+    # Apply global params
     for k, v in saved.get("params", {}).items():
-        if k in config["params"]: config["params"][k]["value"] = v
-    config["midi_routes"] = saved.get("midi_routes", [])
+        if k in config["params"]:
+            if isinstance(v, (int, float)):
+                config["params"][k]["value"] = v
+
+    # Apply scene_data
+    if "scene_data" in saved:
+        for scene_name, saved_sd in saved["scene_data"].items():
+            if scene_name in config["scene_data"]:
+                sd = config["scene_data"][scene_name]
+                # Apply per-scene param values
+                for k, v in saved_sd.get("params", {}).items():
+                    if k in sd["params"]:
+                        if isinstance(v, (int, float)):
+                            sd["params"][k]["value"] = v
+                # Apply routing data
+                sd["midi_routes"] = saved_sd.get("midi_routes", [])
+                sd["logic_nodes"] = saved_sd.get("logic_nodes", [])
+                sd["envelope_nodes"] = saved_sd.get("envelope_nodes", [])
+                sd["lfo_nodes"] = saved_sd.get("lfo_nodes", [])
+                sd["next_route_id"] = saved_sd.get("next_route_id", 1)
+                sd["next_logic_id"] = saved_sd.get("next_logic_id", 1)
+                sd["next_env_id"] = saved_sd.get("next_env_id", 1)
+                sd["next_lfo_id"] = saved_sd.get("next_lfo_id", 1)
+                sd["diagram_positions"] = saved_sd.get("diagram_positions", {})
+                sd["visible_outputs"] = saved_sd.get("visible_outputs", [])
+
     config["midi_inputs"] = saved.get("midi_inputs", [])
-    config["next_route_id"] = saved.get("next_route_id", 1)
-    config["logic_nodes"] = saved.get("logic_nodes", [])
-    config["next_logic_id"] = saved.get("next_logic_id", 1)
-    config["envelope_nodes"] = saved.get("envelope_nodes", [])
-    config["next_env_id"] = saved.get("next_env_id", 1)
-    config["lfo_nodes"] = saved.get("lfo_nodes", [])
-    config["next_lfo_id"] = saved.get("next_lfo_id", 1)
     config["midi_devices"] = saved.get("midi_devices", [])
-    config["diagram_positions"] = saved.get("diagram_positions", {})
     config["input_aliases"] = saved.get("input_aliases", {})
     config["clock_settings"] = saved.get("clock_settings", {})
     ds = saved.get("display_settings", {})
@@ -429,4 +497,5 @@ def _apply_config(config, saved, DISPLAY):
         if "display" in ds: DISPLAY["display"] = ds["display"]
         st.display_change_pending = True
     s = saved.get("scene", "clouds")
-    if s in SCENES: config["scene"] = s
+    if s in get_all_scenes():
+        config["scene"] = s

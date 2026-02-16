@@ -57,7 +57,7 @@ class MidiEngine:
                 for msg in port.iter_pending():
                     if msg.type == 'stop':
                         prefix = f"dev:{idx}:"
-                        for route in config.get("midi_routes", []):
+                        for route in st.get_active_routes():
                             if route["input"].startswith(prefix):
                                 st.midi_counters.pop(route["id"], None)
                                 st.gate_states.pop(route["id"], None)
@@ -107,13 +107,16 @@ class MidiEngine:
                                         st.midi_counters[counter_key] = 0
                                 otype, otarget = output.split(":", 1)
                                 if should_fire:
-                                    if otype == "trigger" and otarget in config["triggers"]:
-                                        config["triggers"][otarget]["value"] = 1.0
-                                        st.broadcast_sync({"type": "trigger_fire", "name": otarget})
-                                    elif otype == "param" and otarget in config["params"]:
-                                        p = config["params"][otarget]
-                                        p["value"] = p["max"]
-                                        st.broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
+                                    if otype == "trigger":
+                                        t = st.find_trigger(otarget)
+                                        if t is not None:
+                                            t["value"] = 1.0
+                                            st.broadcast_sync({"type": "trigger_fire", "name": otarget})
+                                    elif otype == "param":
+                                        p = st.find_param(otarget)
+                                        if p is not None:
+                                            p["value"] = p["max"]
+                                            st.broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
                                     elif otype == "logic":
                                         parts = otarget.split(":")
                                         st.fire_logic_input(int(parts[0]), int(parts[1]), set())
@@ -165,17 +168,18 @@ class MidiEngine:
                         if midi_key not in config.get("midi_inputs", []):
                             config.setdefault("midi_inputs", []).append(midi_key)
                         if st.midi_learn_target:
+                            sd = config["scene_data"].get(config["scene"], {})
                             out = st.midi_learn_target["output"]
-                            dup = any(r["input"] == midi_key and r["output"] == out for r in config.get("midi_routes", []))
+                            dup = any(r["input"] == midi_key and r["output"] == out for r in sd.get("midi_routes", []))
                             if not dup:
-                                rid = config.get("next_route_id", 1)
+                                rid = sd.get("next_route_id", 1)
                                 route = {
                                     "id": rid, "input": midi_key,
                                     "output": out, "mode": "trigger",
                                     "condition": {"mode": "always", "prob": 0.5, "every_pos": 1, "every_total": 4}
                                 }
-                                config.setdefault("midi_routes", []).append(route)
-                                config["next_route_id"] = rid + 1
+                                sd.setdefault("midi_routes", []).append(route)
+                                sd["next_route_id"] = rid + 1
                                 st.rebuild_route_index()
                         st.midi_learn_mode = False
                         st.midi_learn_target = None
@@ -208,13 +212,15 @@ class MidiEngine:
                         if is_release and rmode == "gate":
                             st.gate_states.pop(route["id"], None)
                             st.recalc_gate_levels()
-                            if otype == "trigger" and otarget in config["triggers"]:
-                                # Reset to remaining gate level (other held notes) or 0
-                                config["triggers"][otarget]["value"] = st.trigger_gate_levels.get(otarget, 0.0)
-                            elif otype == "param" and otarget in config["params"]:
-                                p = config["params"][otarget]
-                                p["value"] = p["min"]
-                                st.broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
+                            if otype == "trigger":
+                                t = st.find_trigger(otarget)
+                                if t is not None:
+                                    t["value"] = st.trigger_gate_levels.get(otarget, 0.0)
+                            elif otype == "param":
+                                p = st.find_param(otarget)
+                                if p is not None:
+                                    p["value"] = p["min"]
+                                    st.broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
                             elif otype == "env":
                                 eparts = otarget.split(":")
                                 if len(eparts) >= 2 and eparts[1] == "trig":
@@ -255,15 +261,17 @@ class MidiEngine:
                             st.gate_states[route["id"]] = mapped
                             st.recalc_gate_levels()
 
-                        # Bug 1 fix: all output types gated by should_fire
                         if should_fire:
-                            if otype == "trigger" and otarget in config["triggers"]:
-                                config["triggers"][otarget]["value"] = mapped
-                                st.broadcast_sync({"type": "trigger_fire", "name": otarget})
-                            elif otype == "param" and otarget in config["params"]:
-                                p = config["params"][otarget]
-                                p["value"] = p["min"] + mapped * (p["max"] - p["min"])
-                                st.broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
+                            if otype == "trigger":
+                                t = st.find_trigger(otarget)
+                                if t is not None:
+                                    t["value"] = mapped
+                                    st.broadcast_sync({"type": "trigger_fire", "name": otarget})
+                            elif otype == "param":
+                                p = st.find_param(otarget)
+                                if p is not None:
+                                    p["value"] = p["min"] + mapped * (p["max"] - p["min"])
+                                    st.broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
                             elif otype == "logic":
                                 parts = otarget.split(":")
                                 if rmode == "gate":

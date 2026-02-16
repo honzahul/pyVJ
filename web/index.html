@@ -60,6 +60,7 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 .block.flash-green{border-color:#0f0;color:#0f0;box-shadow:0 0 8px rgba(0,255,0,.3)}
 .block.output-block.connected{border-color:#444;color:#aaa}
 .block.output-block.has-route{border-left:3px solid #4f4}
+.block.output-block.scene-specific{border-right:3px solid #66f}
 .select-rect{position:absolute;border:1px solid #ffaa00;background:rgba(255,170,0,.08);pointer-events:none;z-index:3}
 .dev-badge{background:#1a3a1a;color:#4f4;padding:0 3px;border-radius:2px;font-size:9px;margin-right:3px}
 .input-label{display:flex;flex-direction:column;line-height:1.3}
@@ -134,6 +135,13 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 .lfo-out-port:hover{color:#8866ff}
 .lfo-out-port.connected{color:#4f4}
 .lfo-out-port.add-out{color:#444;font-size:11px;justify-content:flex-end}
+.scene-sub{font-size:11px;color:#555;text-transform:uppercase;letter-spacing:1px;margin:8px 0 4px;padding-bottom:2px;border-bottom:1px solid #111}
+.output-dd{position:fixed;background:#111;border:1px solid #333;border-radius:4px;padding:4px 0;z-index:20;max-height:300px;overflow-y:auto;min-width:160px;box-shadow:0 4px 12px rgba(0,0,0,.6)}
+.output-dd h4{font-size:10px;color:#555;padding:4px 10px 2px;text-transform:uppercase;letter-spacing:1px;margin:0}
+.output-dd .dd-item{padding:5px 12px;font-size:11px;color:#aaa;cursor:pointer;white-space:nowrap}
+.output-dd .dd-item:hover{background:#1a1a2a;color:#fff}
+.hide-btn{margin-left:6px;color:#666;cursor:pointer;font-size:10px}
+.hide-btn:hover{color:#f44}
 </style>
 </head>
 <body>
@@ -145,7 +153,7 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 
 <div id="tab-control" class="tab-content active">
   <div class="section"><h2>Scene</h2><div class="row" id="scenes"></div></div>
-  <div class="section"><h2>Triggers <span class="midi-ind" id="midi-light"></span></h2><div class="row" id="triggers"></div></div>
+  <div class="section"><h2>Triggers <span class="midi-ind" id="midi-light"></span></h2><div id="triggers"></div></div>
   <div class="section"><h2>Parameters</h2><div id="params"></div></div>
   <div class="action-row"><div class="action-btn" id="save-btn">Save</div><div class="action-btn" id="load-btn">Load</div><div class="action-btn" id="export-btn">Export</div><div class="action-btn" id="import-btn">Import</div></div>
   <input type="file" id="import-file" accept=".json" style="display:none">
@@ -169,6 +177,7 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
         <div class="learn-input-btn" id="add-logic-btn" style="font-size:10px;padding:5px 10px">+ Logic</div>
         <div class="learn-input-btn" id="add-env-btn" style="font-size:10px;padding:5px 10px;border-color:#2a5a3a;color:#44cc88">+ Envelope</div>
         <div class="learn-input-btn" id="add-lfo-btn" style="font-size:10px;padding:5px 10px;border-color:#3a2a5a;color:#8866ff">+ LFO</div>
+        <div class="learn-input-btn" id="add-output-btn" style="font-size:10px;padding:5px 10px">+ Output</div>
       </div>
     </div>
     <div id="learn-status" style="font-size:11px;color:#ffaa00;margin-bottom:6px;min-height:16px"></div>
@@ -199,6 +208,15 @@ let ws,cfg={};
 let connectingFrom=null; // {type:'input',key:'...'} or {type:'output',key:'...'}
 let selectedSet=new Set(); // posKeys of multi-selected blocks
 let learnMode=false;
+let visibleOutputs=new Set();
+
+function getConnectedOutputKeys(){
+  const s=new Set((cfg.midi_routes||[]).map(r=>r.output));
+  for(const n of(cfg.logic_nodes||[]))for(const o of(n.outputs||[]))s.add(o.target);
+  for(const n of(cfg.envelope_nodes||[]))for(const o of(n.outputs||[]))s.add(o.target);
+  for(const n of(cfg.lfo_nodes||[]))for(const o of(n.outputs||[]))s.add(o.target);
+  return s;
+}
 
 function connect(){
   ws=new WebSocket('ws://'+location.host+'/ws');
@@ -206,7 +224,7 @@ function connect(){
   ws.onclose=()=>{document.getElementById('status').textContent='disconnected';setTimeout(connect,2000)};
   ws.onmessage=e=>{
     const d=JSON.parse(e.data);
-    if(d.type==='config'){cfg=d.config;if(cfg.diagram_positions)diagramPositions=cfg.diagram_positions;buildUI();buildDiagram()}
+    if(d.type==='config'){cfg=d.config;if(cfg.diagram_positions)diagramPositions=cfg.diagram_positions;visibleOutputs=new Set(cfg.visible_outputs||[]);buildUI();buildDiagram()}
     else if(d.type==='trigger_fire')flashBtn(d.name);
     else if(d.type==='param')updateParam(d.name,d.value);
     else if(d.type==='midi_activity'){flashMidi();flashInput(d.key)}
@@ -281,12 +299,32 @@ function buildUI(){
     e.preventDefault();send({cmd:'set_scene',name:el.dataset.scene});
     document.querySelectorAll('[data-scene]').forEach(b=>b.classList.remove('on'));el.classList.add('on');cfg.scene=el.dataset.scene;
   })});
-  h='';
-  for(const[k,v]of Object.entries(cfg.triggers||{}))h+='<div class="btn" id="trig-'+k+'" data-t="'+k+'">'+v.label+'</div>';
+  // Triggers — split by scope
+  const globalTrigs=[],sceneTrigs=[];
+  for(const[k,v]of Object.entries(cfg.triggers||{})){
+    if(v.scope==='scene')sceneTrigs.push([k,v]);else globalTrigs.push([k,v]);
+  }
+  h='<div class="row">';
+  for(const[k,v]of globalTrigs)h+='<div class="btn" id="trig-'+k+'" data-t="'+k+'">'+v.label+'</div>';
+  h+='</div>';
+  if(sceneTrigs.length){
+    h+='<div class="scene-sub">Scene</div><div class="row">';
+    for(const[k,v]of sceneTrigs)h+='<div class="btn" id="trig-'+k+'" data-t="'+k+'">'+v.label+'</div>';
+    h+='</div>';
+  }
   document.getElementById('triggers').innerHTML=h;
   document.querySelectorAll('[data-t]').forEach(el=>{el.addEventListener('pointerdown',e=>{e.preventDefault();send({cmd:'fire_trigger',name:el.dataset.t});el.classList.add('fire');setTimeout(()=>el.classList.remove('fire'),200)})});
+  // Params — split by scope
+  const globalParams=[],sceneParams=[];
+  for(const[k,v]of Object.entries(cfg.params||{})){
+    if(v.scope==='scene')sceneParams.push([k,v]);else globalParams.push([k,v]);
+  }
   h='';
-  for(const[k,v]of Object.entries(cfg.params||{}))h+='<div class="sw"><span>'+v.label+'</span><input type="range" id="par-'+k+'" min="0" max="100" value="'+Math.round(v.value*100)+'" data-p="'+k+'"><span class="vl" id="parv-'+k+'">'+Math.round(v.value*100)+'</span></div>';
+  for(const[k,v]of globalParams)h+='<div class="sw"><span>'+v.label+'</span><input type="range" id="par-'+k+'" min="0" max="100" value="'+Math.round(v.value*100)+'" data-p="'+k+'"><span class="vl" id="parv-'+k+'">'+Math.round(v.value*100)+'</span></div>';
+  if(sceneParams.length){
+    h+='<div class="scene-sub">Scene</div>';
+    for(const[k,v]of sceneParams)h+='<div class="sw"><span>'+v.label+'</span><input type="range" id="par-'+k+'" min="0" max="100" value="'+Math.round(v.value*100)+'" data-p="'+k+'"><span class="vl" id="parv-'+k+'">'+Math.round(v.value*100)+'</span></div>';
+  }
   document.getElementById('params').innerHTML=h;
   document.querySelectorAll('[data-p]').forEach(el=>{el.addEventListener('input',()=>{document.getElementById('parv-'+el.dataset.p).textContent=el.value;send({cmd:'set_param',name:el.dataset.p,value:el.value/100})})});
   buildDeviceList();
@@ -349,8 +387,8 @@ function clockDivLabel(dv){
 // ---- MIDI tab: Block Diagram ----
 function getAllOutputs(){
   const outs=[];
-  for(const[k,v]of Object.entries(cfg.triggers||{}))outs.push({key:'trigger:'+k,label:v.label,type:'trigger'});
-  for(const[k,v]of Object.entries(cfg.params||{}))outs.push({key:'param:'+k,label:v.label,type:'param'});
+  for(const[k,v]of Object.entries(cfg.triggers||{}))outs.push({key:'trigger:'+k,label:v.label,type:'trigger',scope:v.scope||'global'});
+  for(const[k,v]of Object.entries(cfg.params||{}))outs.push({key:'param:'+k,label:v.label,type:'param',scope:v.scope||'global'});
   return outs;
 }
 
@@ -399,9 +437,11 @@ function autoLayout(){
     const k=posKey('input',inp);
     if(!getPos(k)) setPos(k, Math.min(vx+COL_PAD,CANVAS_W-150), Math.min(vy+COL_PAD+newIdx++*(BLOCK_H+BLOCK_GAP),CANVAS_H-BLOCK_H));
   });
-  // Outputs on right of viewport
+  // Outputs on right of viewport (only visible/connected)
+  const connKeysAL=getConnectedOutputKeys();
+  const visOutsAL=outputs.filter(out=>visibleOutputs.has(out.key)||connKeysAL.has(out.key));
   newIdx=0;
-  outputs.forEach(out=>{
+  visOutsAL.forEach(out=>{
     const k=posKey('output',out.key);
     if(!getPos(k)) setPos(k, Math.min(vx+vw-140,CANVAS_W-140), Math.min(vy+COL_PAD+newIdx++*(BLOCK_H+BLOCK_GAP),CANVAS_H-BLOCK_H));
   });
@@ -575,14 +615,17 @@ function buildDiagram(){
   for(const en of envNodes)for(const o of(en.outputs||[]))envOutputs.add(o.target);
   const lfoOutputsSet=new Set();
   for(const ln of lfoNodes)for(const o of(ln.outputs||[]))lfoOutputsSet.add(o.target);
-  for(const out of outputs){
+  const shownOutputs=outputs.filter(out=>
+    visibleOutputs.has(out.key)||routedOutputs.has(out.key)||
+    logicOutputs.has(out.key)||envOutputs.has(out.key)||lfoOutputsSet.has(out.key));
+  for(const out of shownOutputs){
     const k=posKey('output',out.key);
     const p=getPos(k)||{x:0,y:0};
-    const hasRoute=routedOutputs.has(out.key)||logicOutputs.has(out.key)||envOutputs.has(out.key)||lfoOutputsSet.has(out.key);
+    const isConnected=routedOutputs.has(out.key)||logicOutputs.has(out.key)||envOutputs.has(out.key)||lfoOutputsSet.has(out.key);
     const el=document.createElement('div');
-    el.className='block output-block'+(hasRoute?' has-route':'');
+    el.className='block output-block'+(isConnected?' has-route':'')+(out.scope==='scene'?' scene-specific':'');
     el.dataset.output=out.key;
-    el.textContent=out.label;
+    el.innerHTML=out.label+(!isConnected?'<span class="hide-btn" data-output-hide="'+out.key+'">x</span>':'');
     el.style.left=p.x+'px';el.style.top=p.y+'px';
     inner.appendChild(el);
   }
@@ -617,6 +660,16 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes){
   });
   document.querySelectorAll('[data-lfo-del]').forEach(el=>{
     el.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();send({cmd:'lfo_delete',id:parseInt(el.dataset.lfoDel)})});
+  });
+
+  // Hide output buttons
+  document.querySelectorAll('[data-output-hide]').forEach(el=>{
+    el.addEventListener('pointerdown',e=>{
+      e.stopPropagation();e.preventDefault();
+      visibleOutputs.delete(el.dataset.outputHide);
+      delete diagramPositions[posKey('output',el.dataset.outputHide)];
+      savePositions();buildDiagram();
+    });
   });
 
   // Drag support for all blocks
@@ -973,7 +1026,7 @@ function onDragEnd(e){
 }
 
 function savePositions(){
-  send({cmd:'save_positions',positions:diagramPositions});
+  send({cmd:'save_positions',positions:diagramPositions,visible_outputs:[...visibleOutputs]});
 }
 
 // --- Zoom & Pan ---
@@ -1686,13 +1739,19 @@ document.getElementById('save-btn').addEventListener('pointerdown',e=>{e.prevent
 document.getElementById('load-btn').addEventListener('pointerdown',e=>{e.preventDefault();send({cmd:'load_config'})});
 document.getElementById('export-btn').addEventListener('pointerdown',e=>{
   e.preventDefault();
-  const exp={scene:cfg.scene,
-    params:Object.fromEntries(Object.entries(cfg.params||{}).map(([k,v])=>[k,v.value])),
-    midi_routes:cfg.midi_routes||[],midi_inputs:cfg.midi_inputs||[],
-    logic_nodes:cfg.logic_nodes||[],next_route_id:cfg.next_route_id||1,next_logic_id:cfg.next_logic_id||1,
-    envelope_nodes:cfg.envelope_nodes||[],next_env_id:cfg.next_env_id||1,
-    lfo_nodes:cfg.lfo_nodes||[],next_lfo_id:cfg.next_lfo_id||1,
-    midi_devices:cfg.midi_devices||[],diagram_positions:diagramPositions,
+  // Build global params (scope=global only)
+  const globalParams={};
+  for(const[k,v]of Object.entries(cfg.params||{})){if(v.scope==='global')globalParams[k]=v.value}
+  // Build scene_data for current scene
+  const sceneParams={};
+  for(const[k,v]of Object.entries(cfg.params||{})){if(v.scope==='scene')sceneParams[k]=v.value}
+  const sd={params:sceneParams,midi_routes:cfg.midi_routes||[],
+    logic_nodes:cfg.logic_nodes||[],envelope_nodes:cfg.envelope_nodes||[],
+    lfo_nodes:cfg.lfo_nodes||[],diagram_positions:diagramPositions,
+    visible_outputs:[...visibleOutputs]};
+  const sceneData={};sceneData[cfg.scene||'clouds']=sd;
+  const exp={scene:cfg.scene,params:globalParams,scene_data:sceneData,
+    midi_inputs:cfg.midi_inputs||[],midi_devices:cfg.midi_devices||[],
     input_aliases:cfg.input_aliases||{},clock_settings:cfg.clock_settings||{}};
   const blob=new Blob([JSON.stringify(exp,null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
@@ -1783,6 +1842,45 @@ function openManualInputPopup(){
     }
     closePopup();
   });
+}
+document.getElementById('add-output-btn').addEventListener('pointerdown',e=>{
+  e.preventDefault();toggleOutputDropdown(e.currentTarget);
+});
+function toggleOutputDropdown(btn){
+  const existing=document.querySelector('.output-dd');
+  if(existing){existing.remove();return}
+  const allOuts=getAllOutputs();
+  const connKeys=getConnectedOutputKeys();
+  const onCanvas=new Set([...visibleOutputs]);
+  for(const k of connKeys)onCanvas.add(k);
+  const available=allOuts.filter(o=>!onCanvas.has(o.key));
+  if(!available.length)return;
+  const groups={};
+  for(const o of available){
+    const g=(o.scope==='scene'?'Scene ':'Global ')+(o.type==='trigger'?'Triggers':'Params');
+    if(!groups[g])groups[g]=[];
+    groups[g].push(o);
+  }
+  const dd=document.createElement('div');dd.className='output-dd';
+  const order=['Scene Triggers','Scene Params','Global Triggers','Global Params'];
+  for(const g of order){
+    if(!groups[g])continue;
+    dd.innerHTML+='<h4>'+g+'</h4>';
+    for(const o of groups[g])dd.innerHTML+='<div class="dd-item" data-dd-key="'+o.key+'">'+o.label+'</div>';
+  }
+  const r=btn.getBoundingClientRect();
+  dd.style.left=r.left+'px';dd.style.top=(r.bottom+2)+'px';
+  document.body.appendChild(dd);
+  dd.querySelectorAll('.dd-item').forEach(el=>{
+    el.addEventListener('pointerdown',e=>{
+      e.preventDefault();e.stopPropagation();
+      visibleOutputs.add(el.dataset.ddKey);
+      savePositions();buildDiagram();
+      dd.remove();
+    });
+  });
+  const closeDD=e=>{if(!dd.contains(e.target)&&e.target!==btn){dd.remove();document.removeEventListener('pointerdown',closeDD)}};
+  setTimeout(()=>document.addEventListener('pointerdown',closeDD),0);
 }
 document.getElementById('add-logic-btn').addEventListener('pointerdown',e=>{
   e.preventDefault();send({cmd:'logic_create',type:'AND'});

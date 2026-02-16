@@ -10,7 +10,7 @@ import math
 import random
 import time
 
-from config.defaults import DEFAULT_CONFIG, DISPLAY, SCENES  # noqa: F401 — re-exported
+from config.defaults import DEFAULT_CONFIG, DISPLAY  # noqa: F401 — re-exported
 
 # Deep copy of default config
 config = json.loads(json.dumps(DEFAULT_CONFIG))
@@ -31,7 +31,7 @@ midi_clock_ticks = {}
 gate_states = {}
 trigger_gate_levels = {}
 
-# Logic gate states for combinatorial gate evaluation (bug 4 fix)
+# Logic gate states for combinatorial gate evaluation
 logic_gate_states = {}  # (node_id, slot) -> bool
 
 # Envelope runtime state
@@ -44,6 +44,72 @@ lfo_states = {}  # lfo_id -> {phase, running, value, amp_mod, rate_mod, clock_ti
 display_change_pending = False
 
 
+def init_scene_data():
+    """Populate scene_data for all registered scenes (call after scene registry is loaded)."""
+    from scenes import get_all_scenes, get_scene
+    for scene_name in get_all_scenes():
+        if scene_name not in config["scene_data"]:
+            sdef = get_scene(scene_name)
+            config["scene_data"][scene_name] = _make_scene_data(sdef)
+
+
+def _make_scene_data(sdef):
+    """Create fresh scene_data dict from a SCENE_DEF."""
+    sd = {
+        "params": {},
+        "triggers": {},
+        "midi_routes": [],
+        "logic_nodes": [],
+        "envelope_nodes": [],
+        "lfo_nodes": [],
+        "next_route_id": 1,
+        "next_logic_id": 1,
+        "next_env_id": 1,
+        "next_lfo_id": 1,
+        "diagram_positions": {},
+        "visible_outputs": [],
+    }
+    for pname, pdef in sdef.get("params", {}).items():
+        sd["params"][pname] = {
+            "value": pdef["value"],
+            "min": pdef["min"],
+            "max": pdef["max"],
+            "label": pdef["label"],
+        }
+    for tname, tdef in sdef.get("triggers", {}).items():
+        sd["triggers"][tname] = {
+            "label": tdef["label"],
+            "value": 0.0,
+        }
+    return sd
+
+
+# ---- Scene-aware accessors ----
+
+def get_active_scene_data():
+    return config["scene_data"].get(config["scene"], {})
+
+
+def find_trigger(name):
+    """Find trigger dict in global or active scene scope. Returns dict ref or None."""
+    if name in config["triggers"]:
+        return config["triggers"][name]
+    sd = get_active_scene_data()
+    return sd.get("triggers", {}).get(name)
+
+
+def find_param(name):
+    """Find param dict in global or active scene scope. Returns dict ref or None."""
+    if name in config["params"]:
+        return config["params"][name]
+    sd = get_active_scene_data()
+    return sd.get("params", {}).get(name)
+
+
+def get_active_routes():
+    return get_active_scene_data().get("midi_routes", [])
+
+
 def broadcast_sync(msg):
     if loop and connected_ws:
         data = json.dumps(msg)
@@ -52,21 +118,46 @@ def broadcast_sync(msg):
 
 
 def get_client_config():
+    """Build the config payload sent to web clients (merged global + active scene)."""
     import mido
+    from scenes import get_all_scenes
+
+    sd = get_active_scene_data()
+
+    # Merge params: global + scene-specific
+    merged_params = {}
+    for k, v in config["params"].items():
+        merged_params[k] = {
+            "value": v["value"], "min": v["min"], "max": v["max"],
+            "label": v["label"], "scope": "global",
+        }
+    for k, v in sd.get("params", {}).items():
+        merged_params[k] = {
+            "value": v["value"], "min": v["min"], "max": v["max"],
+            "label": v["label"], "scope": "scene",
+        }
+
+    # Merge triggers: global + scene-specific
+    merged_triggers = {}
+    for k, v in config["triggers"].items():
+        merged_triggers[k] = {"label": v["label"], "scope": "global"}
+    for k, v in sd.get("triggers", {}).items():
+        merged_triggers[k] = {"label": v["label"], "scope": "scene"}
+
     return {
         "scene": config.get("scene", "clouds"),
-        "scenes": SCENES,
-        "params": {k: {"value": v["value"], "min": v["min"], "max": v["max"], "label": v["label"]}
-                   for k, v in config["params"].items()},
-        "triggers": {k: {"label": v["label"]} for k, v in config["triggers"].items()},
-        "midi_routes": config.get("midi_routes", []),
+        "scenes": get_all_scenes(),
+        "params": merged_params,
+        "triggers": merged_triggers,
+        "midi_routes": sd.get("midi_routes", []),
         "midi_inputs": config.get("midi_inputs", []),
-        "logic_nodes": config.get("logic_nodes", []),
-        "envelope_nodes": config.get("envelope_nodes", []),
-        "lfo_nodes": config.get("lfo_nodes", []),
+        "logic_nodes": sd.get("logic_nodes", []),
+        "envelope_nodes": sd.get("envelope_nodes", []),
+        "lfo_nodes": sd.get("lfo_nodes", []),
         "midi_ports": mido.get_input_names(),
         "midi_devices": config.get("midi_devices", []),
-        "diagram_positions": config.get("diagram_positions", {}),
+        "diagram_positions": sd.get("diagram_positions", {}),
+        "visible_outputs": sd.get("visible_outputs", []),
         "input_aliases": config.get("input_aliases", {}),
         "clock_settings": config.get("clock_settings", {}),
         "display": {
@@ -86,7 +177,7 @@ def rebuild_route_index():
     midi_route_index = {}
     midi_range_routes = []
     range_map = {}
-    for route in config.get("midi_routes", []):
+    for route in get_active_routes():
         key = route["input"]
         parts = key.rsplit(":", 1)
         last = parts[-1] if len(parts) > 1 else ""
@@ -111,30 +202,35 @@ def recalc_gate_levels():
     global trigger_gate_levels
     levels = {}
     for rid, val in gate_states.items():
-        for route in config.get("midi_routes", []):
+        for route in get_active_routes():
             if route["id"] == rid:
                 output = route["output"]
                 otype, otarget = output.split(":", 1)
-                if otype == "trigger" and otarget in config["triggers"]:
-                    if otarget not in levels or val > levels[otarget]:
-                        levels[otarget] = val
+                if otype == "trigger":
+                    t = find_trigger(otarget)
+                    if t is not None:
+                        if otarget not in levels or val > levels[otarget]:
+                            levels[otarget] = val
                 break
     trigger_gate_levels = levels
 
 
 def write_to_target(target, value):
-    """Universal write to trigger/param/logic/env/lfo target."""
+    """Universal write to trigger/param/logic/env/lfo target (scope-aware)."""
     parts = target.split(":", 1)
     if len(parts) < 2:
         return
     otype, otarget = parts
-    if otype == "trigger" and otarget in config["triggers"]:
-        config["triggers"][otarget]["value"] = value
-        broadcast_sync({"type": "trigger_fire", "name": otarget})
-    elif otype == "param" and otarget in config["params"]:
-        p = config["params"][otarget]
-        p["value"] = p["min"] + value * (p["max"] - p["min"])
-        broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
+    if otype == "trigger":
+        t = find_trigger(otarget)
+        if t is not None:
+            t["value"] = value
+            broadcast_sync({"type": "trigger_fire", "name": otarget})
+    elif otype == "param":
+        p = find_param(otarget)
+        if p is not None:
+            p["value"] = p["min"] + value * (p["max"] - p["min"])
+            broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
     elif otype == "logic":
         lparts = otarget.split(":")
         if len(lparts) >= 2:
@@ -166,7 +262,8 @@ def fire_logic_input(node_id, slot, visited):
     visited.add(node_id)
     now = time.time()
     logic_fire_times[(node_id, slot)] = now
-    for ln in config.get("logic_nodes", []):
+    sd = get_active_scene_data()
+    for ln in sd.get("logic_nodes", []):
         if ln["id"] == node_id:
             other_slot = 1 - slot
             other_time = logic_fire_times.get((node_id, other_slot), 0)
@@ -187,7 +284,8 @@ def fire_logic_input(node_id, slot, visited):
 def gate_logic_input(node_id, slot, gate_on):
     """Handle gate on/off for a logic node input. Evaluates combinatorially."""
     logic_gate_states[(node_id, slot)] = gate_on
-    for ln in config.get("logic_nodes", []):
+    sd = get_active_scene_data()
+    for ln in sd.get("logic_nodes", []):
         if ln["id"] == node_id:
             a_on = logic_gate_states.get((node_id, 0), False)
             b_on = logic_gate_states.get((node_id, 1), False)
@@ -205,7 +303,7 @@ def gate_logic_input(node_id, slot, gate_on):
 
 
 def _fire_logic_outputs(ln, visited):
-    """Fire all outputs of a logic node with condition evaluation."""
+    """Fire all outputs of a logic node with condition evaluation (scope-aware)."""
     node_id = ln["id"]
     outputs = ln.get("outputs", [])
     if not outputs and ln.get("output"):
@@ -228,13 +326,16 @@ def _fire_logic_outputs(ln, visited):
         if not should_out:
             continue
         lo_type, lo_target = target.split(":", 1)
-        if lo_type == "trigger" and lo_target in config["triggers"]:
-            config["triggers"][lo_target]["value"] = 1.0
-            broadcast_sync({"type": "trigger_fire", "name": lo_target})
-        elif lo_type == "param" and lo_target in config["params"]:
-            p = config["params"][lo_target]
-            p["value"] = p["max"]
-            broadcast_sync({"type": "param", "name": lo_target, "value": p["value"]})
+        if lo_type == "trigger":
+            t = find_trigger(lo_target)
+            if t is not None:
+                t["value"] = 1.0
+                broadcast_sync({"type": "trigger_fire", "name": lo_target})
+        elif lo_type == "param":
+            p = find_param(lo_target)
+            if p is not None:
+                p["value"] = p["max"]
+                broadcast_sync({"type": "param", "name": lo_target, "value": p["value"]})
         elif lo_type == "logic":
             parts = lo_target.split(":")
             fire_logic_input(int(parts[0]), int(parts[1]), set(visited))
@@ -263,7 +364,7 @@ def _fire_logic_outputs(ln, visited):
 def _get_env_state(env_id):
     if env_id not in envelope_states:
         envelope_states[env_id] = {
-            "phase": "idle",  # idle, attack, sustain, release
+            "phase": "idle",
             "value": 0.0,
             "time": 0.0,
             "gate": False,
@@ -310,7 +411,8 @@ def _write_env_port(env_id, port, value):
 
 def process_envelopes(dt):
     """Per-frame envelope processing. Call after process_lfos."""
-    for env_node in config.get("envelope_nodes", []):
+    sd = get_active_scene_data()
+    for env_node in sd.get("envelope_nodes", []):
         env_id = env_node["id"]
         st = _get_env_state(env_id)
         attack_ms = env_node.get("attack", 100)
@@ -343,7 +445,6 @@ def process_envelopes(dt):
             if progress >= 1.0:
                 st["value"] = 0.0
                 st["phase"] = "idle"
-        # idle: value stays 0
 
         config_amp = env_node.get("amp", 1.0)
         out_value = st["value"] * config_amp * st["amp_mod"]
@@ -359,26 +460,28 @@ def process_envelopes(dt):
             if oc_mode == "prob":
                 should_out = random.random() < oc.get("prob", 1.0)
             elif oc_mode == "every":
-                # For envelopes, condition is checked per-frame only when value > 0
                 if out_value <= 0:
                     continue
-                should_out = True  # every mode doesn't apply well to continuous signals
+                should_out = True
             if not should_out:
                 continue
             _write_env_output(target, out_value)
 
 
 def _write_env_output(target, value):
-    """Write envelope output to a target (avoiding re-entering envelope processing)."""
+    """Write envelope output to a target (scope-aware)."""
     parts = target.split(":", 1)
     if len(parts) < 2:
         return
     otype, otarget = parts
-    if otype == "trigger" and otarget in config["triggers"]:
-        config["triggers"][otarget]["value"] = value
-    elif otype == "param" and otarget in config["params"]:
-        p = config["params"][otarget]
-        p["value"] = p["min"] + value * (p["max"] - p["min"])
+    if otype == "trigger":
+        t = find_trigger(otarget)
+        if t is not None:
+            t["value"] = value
+    elif otype == "param":
+        p = find_param(otarget)
+        if p is not None:
+            p["value"] = p["min"] + value * (p["max"] - p["min"])
     elif otype == "env":
         eparts = otarget.split(":")
         if len(eparts) >= 2:
@@ -447,7 +550,8 @@ def _write_lfo_port(lfo_id, port, value):
 
 def process_lfos(dt):
     """Per-frame LFO processing. Call BEFORE process_envelopes."""
-    for lfo_node in config.get("lfo_nodes", []):
+    sd = get_active_scene_data()
+    for lfo_node in sd.get("lfo_nodes", []):
         lfo_id = lfo_node["id"]
         st = _get_lfo_state(lfo_id)
         if not st["running"]:
@@ -468,7 +572,6 @@ def process_lfos(dt):
         else:
             st["phase"] += dt * rate * st["rate_mod"]
 
-        # Check for new cycle (for random S&H)
         if wave == "random":
             if int(st["phase"]) != int(old_phase) or (sync and st["phase"] < old_phase):
                 st["last_random"] = random.random()
@@ -493,16 +596,19 @@ def process_lfos(dt):
 
 
 def _write_lfo_output(target, value):
-    """Write LFO output to a target."""
+    """Write LFO output to a target (scope-aware)."""
     parts = target.split(":", 1)
     if len(parts) < 2:
         return
     otype, otarget = parts
-    if otype == "trigger" and otarget in config["triggers"]:
-        config["triggers"][otarget]["value"] = value
-    elif otype == "param" and otarget in config["params"]:
-        p = config["params"][otarget]
-        p["value"] = p["min"] + value * (p["max"] - p["min"])
+    if otype == "trigger":
+        t = find_trigger(otarget)
+        if t is not None:
+            t["value"] = value
+    elif otype == "param":
+        p = find_param(otarget)
+        if p is not None:
+            p["value"] = p["min"] + value * (p["max"] - p["min"])
     elif otype == "env":
         eparts = otarget.split(":")
         if len(eparts) >= 2:
@@ -514,13 +620,15 @@ def _write_lfo_output(target, value):
 
 
 def migrate_config(saved):
-    """Migrate old config format to routes-based format."""
+    """Migrate old config format to current format."""
+    # Old single-device format
     if "midi_port" in saved and "midi_devices" not in saved:
         port = saved.pop("midi_port")
         if port:
             saved["midi_devices"] = [{"index": 1, "port": port, "enabled": True}]
         else:
             saved["midi_devices"] = []
+    # Old midi_map format
     if "midi_map" in saved and "midi_routes" not in saved:
         midi_map = saved.pop("midi_map", {})
         routes = []
@@ -541,6 +649,7 @@ def migrate_config(saved):
         saved["midi_routes"] = routes
         saved["midi_inputs"] = list(inputs)
         saved["next_route_id"] = rid
+    # Fix old route formats
     for r in saved.get("midi_routes", []):
         if "mode" not in r:
             r["mode"] = "trigger"
@@ -570,4 +679,58 @@ def migrate_config(saved):
     saved.setdefault("next_env_id", 1)
     saved.setdefault("lfo_nodes", [])
     saved.setdefault("next_lfo_id", 1)
+
+    # Migrate old flat config (no scene_data) to per-scene format
+    if "scene_data" not in saved:
+        _migrate_to_scene_data(saved)
+
     return saved
+
+
+def _migrate_to_scene_data(saved):
+    """Migrate old flat config to scene_data structure."""
+    from scenes import get_all_scenes, get_scene
+
+    scene_name = saved.get("scene", "clouds")
+    scene_data = {}
+
+    for sn in get_all_scenes():
+        sdef = get_scene(sn)
+        sd = _make_scene_data(sdef)
+
+        if sn == scene_name:
+            # Move per-scene params from old flat params
+            old_params = saved.get("params", {})
+            for pname in list(sd["params"].keys()):
+                if pname in old_params:
+                    if isinstance(old_params[pname], (int, float)):
+                        sd["params"][pname]["value"] = old_params[pname]
+                    # Remove from flat params so they don't end up in global
+                    old_params.pop(pname, None)
+
+            # Move routing data to current scene
+            sd["midi_routes"] = saved.pop("midi_routes", [])
+            sd["logic_nodes"] = saved.pop("logic_nodes", [])
+            sd["envelope_nodes"] = saved.pop("envelope_nodes", [])
+            sd["lfo_nodes"] = saved.pop("lfo_nodes", [])
+            sd["next_route_id"] = saved.pop("next_route_id", 1)
+            sd["next_logic_id"] = saved.pop("next_logic_id", 1)
+            sd["next_env_id"] = saved.pop("next_env_id", 1)
+            sd["next_lfo_id"] = saved.pop("next_lfo_id", 1)
+            sd["diagram_positions"] = saved.pop("diagram_positions", {})
+        else:
+            # For non-active scenes, try to pick up param values
+            old_params = saved.get("params", {})
+            for pname in list(sd["params"].keys()):
+                if pname in old_params:
+                    if isinstance(old_params[pname], (int, float)):
+                        sd["params"][pname]["value"] = old_params[pname]
+
+        scene_data[sn] = sd
+
+    saved["scene_data"] = scene_data
+    # Clean up old flat keys that were moved
+    for key in ("midi_routes", "logic_nodes", "envelope_nodes", "lfo_nodes",
+                "next_route_id", "next_logic_id", "next_env_id", "next_lfo_id",
+                "diagram_positions"):
+        saved.pop(key, None)
