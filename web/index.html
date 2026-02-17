@@ -81,7 +81,8 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 .logic-body{padding:4px 8px;font-size:11px;color:#aaa;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
 .logic-type{font-weight:bold;color:#ff8800;font-size:12px}
 .logic-window{font-size:8px;color:#555}
-.logic-out-port{display:flex;align-items:center;padding:2px 4px 2px 0;font-size:9px;color:#666;cursor:pointer}
+.logic-outs{display:flex;flex-direction:column;justify-content:center;gap:1px;padding:3px 4px 3px 0;align-items:flex-end}
+.logic-out-port{font-size:9px;color:#666;cursor:pointer;padding:1px 0;white-space:nowrap}
 .logic-out-port:hover{color:#ffaa00}
 .logic-out-port.connected{color:#4f4}
 .logic-out-port.add-out{color:#444;font-size:11px;justify-content:flex-end}
@@ -113,7 +114,8 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 .env-body{padding:4px 8px;font-size:11px;color:#aaa;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
 .env-type{font-weight:bold;color:#44cc88;font-size:12px}
 .env-info{font-size:8px;color:#555}
-.env-out-port{display:flex;align-items:center;padding:2px 4px 2px 0;font-size:9px;color:#666;cursor:pointer}
+.env-outs{display:flex;flex-direction:column;justify-content:center;gap:1px;padding:3px 4px 3px 0;align-items:flex-end}
+.env-out-port{font-size:9px;color:#666;cursor:pointer;padding:1px 0;white-space:nowrap}
 .env-out-port:hover{color:#44cc88}
 .env-out-port.connected{color:#4f4}
 .env-out-port.add-out{color:#444;font-size:11px;justify-content:flex-end}
@@ -131,7 +133,8 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 .lfo-body{padding:4px 8px;font-size:11px;color:#aaa;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
 .lfo-type{font-weight:bold;color:#8866ff;font-size:12px}
 .lfo-info{font-size:8px;color:#555}
-.lfo-out-port{display:flex;align-items:center;padding:2px 4px 2px 0;font-size:9px;color:#666;cursor:pointer}
+.lfo-outs{display:flex;flex-direction:column;justify-content:center;gap:1px;padding:3px 4px 3px 0;align-items:flex-end}
+.lfo-out-port{font-size:9px;color:#666;cursor:pointer;padding:1px 0;white-space:nowrap}
 .lfo-out-port:hover{color:#8866ff}
 .lfo-out-port.connected{color:#4f4}
 .lfo-out-port.add-out{color:#444;font-size:11px;justify-content:flex-end}
@@ -149,7 +152,8 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 .thr-body{padding:4px 8px;font-size:11px;color:#aaa;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
 .thr-type{font-weight:bold;color:#ccaa00;font-size:12px}
 .thr-info{font-size:8px;color:#555}
-.thr-out-port{display:flex;align-items:center;padding:2px 4px 2px 0;font-size:9px;color:#666;cursor:pointer}
+.thr-outs{display:flex;flex-direction:column;justify-content:center;gap:1px;padding:3px 4px 3px 0;align-items:flex-end}
+.thr-out-port{font-size:9px;color:#666;cursor:pointer;padding:1px 0;white-space:nowrap}
 .thr-out-port:hover{color:#ccaa00}
 .thr-out-port.connected{color:#4f4}
 .thr-out-port.add-out{color:#444;font-size:11px;justify-content:flex-end}
@@ -595,11 +599,11 @@ function buildDiagram(){
     const el=document.createElement('div');
     el.className='logic-block';
     el.dataset.logicId=ln.id;
-    let outsHtml='';
+    let outsHtml='<div class="logic-outs">';
     for(let oi=0;oi<outs.length;oi++){
       outsHtml+='<div class="logic-out-port connected" data-logic-out="'+ln.id+'" data-logic-out-idx="'+oi+'">'+getOutputLabel(outs[oi].target)+'</div>';
     }
-    outsHtml+='<div class="logic-out-port add-out" data-logic-out="'+ln.id+'" data-logic-out-idx="-1">+</div>';
+    outsHtml+='<div class="logic-out-port add-out" data-logic-out="'+ln.id+'" data-logic-out-idx="-1">+</div></div>';
     el.innerHTML='<div class="logic-ports">'
       +'<div class="logic-port'+(inA?' connected':'')+'" data-logic-in="'+ln.id+':0">A</div>'
       +'<div class="logic-port'+(inB?' connected':'')+'" data-logic-in="'+ln.id+':1">B</div>'
@@ -633,18 +637,18 @@ function buildDiagram(){
     const el=document.createElement('div');
     el.className='env-block';
     el.dataset.envId=en.id;
-    let outsHtml='';
+    let outsHtml='<div class="env-outs">';
     for(let oi=0;oi<outs.length;oi++){
       outsHtml+='<div class="env-out-port connected" data-env-out="'+en.id+'" data-env-out-idx="'+oi+'">'+getOutputLabel(outs[oi].target)+'</div>';
     }
-    outsHtml+='<div class="env-out-port add-out" data-env-out="'+en.id+'" data-env-out-idx="-1">+</div>';
+    outsHtml+='<div class="env-out-port add-out" data-env-out="'+en.id+'" data-env-out-idx="-1">+</div></div>';
     el.innerHTML='<div class="env-ports">'
       +'<div class="env-port'+(trigConn?' connected':'')+'" data-env-in="'+en.id+':trig">trig</div>'
       +'<div class="env-port'+(ampConn?' connected':'')+'" data-env-in="'+en.id+':amp">amp</div>'
       +'<div class="env-port'+(atkConn?' connected':'')+'" data-env-in="'+en.id+':atk">atk</div>'
       +'<div class="env-port'+(relConn?' connected':'')+'" data-env-in="'+en.id+':rel">rel</div>'
       +'</div>'
-      +'<div class="env-body"><span class="env-type">AR</span><span class="env-info">'+en.attack+'ms/'+en.release+'ms</span>'+(en.amp!=null&&en.amp<1?'<span class="env-info">'+Math.round(en.amp*100)+'%</span>':'')+'</div>'
+      +'<div class="env-body"><span class="env-type">AR</span><span class="env-info">'+en.attack+'ms/'+en.release+'ms</span>'+(en.floor?'<span class="env-info">'+Math.round(en.floor*100)+'–'+Math.round((en.amp!=null?en.amp:1)*100)+'%</span>':(en.amp!=null&&en.amp<1?'<span class="env-info">'+Math.round(en.amp*100)+'%</span>':''))+'</div>'
       +outsHtml
       +'<span class="del" data-env-del="'+en.id+'">x</span>';
     el.style.left=p.x+'px';el.style.top=p.y+'px';
@@ -663,11 +667,11 @@ function buildDiagram(){
     const el=document.createElement('div');
     el.className='lfo-block';
     el.dataset.lfoId=ln.id;
-    let outsHtml='';
+    let outsHtml='<div class="lfo-outs">';
     for(let oi=0;oi<outs.length;oi++){
       outsHtml+='<div class="lfo-out-port connected" data-lfo-out="'+ln.id+'" data-lfo-out-idx="'+oi+'">'+getOutputLabel(outs[oi].target)+'</div>';
     }
-    outsHtml+='<div class="lfo-out-port add-out" data-lfo-out="'+ln.id+'" data-lfo-out-idx="-1">+</div>';
+    outsHtml+='<div class="lfo-out-port add-out" data-lfo-out="'+ln.id+'" data-lfo-out-idx="-1">+</div></div>';
     const rateInfo=ln.sync?('sync 1/'+ln.div):(ln.rate+'Hz');
     el.innerHTML='<div class="lfo-ports">'
       +'<div class="lfo-port'+(trigConn?' connected':'')+'" data-lfo-in="'+ln.id+':trig">trig</div>'
@@ -691,11 +695,11 @@ function buildDiagram(){
     const el=document.createElement('div');
     el.className='thr-block';
     el.dataset.thrId=tn.id;
-    let outsHtml='';
+    let outsHtml='<div class="thr-outs">';
     for(let oi=0;oi<outs.length;oi++){
       outsHtml+='<div class="thr-out-port connected" data-thr-out="'+tn.id+'" data-thr-out-idx="'+oi+'">'+getOutputLabel(outs[oi].target)+'</div>';
     }
-    outsHtml+='<div class="thr-out-port add-out" data-thr-out="'+tn.id+'" data-thr-out-idx="-1">+</div>';
+    outsHtml+='<div class="thr-out-port add-out" data-thr-out="'+tn.id+'" data-thr-out-idx="-1">+</div></div>';
     el.innerHTML='<div class="thr-ports">'
       +'<div class="thr-port'+(valConn?' connected':'')+'" data-thr-in="'+tn.id+':val">val</div>'
       +'</div>'
@@ -1719,6 +1723,7 @@ function openEnvPopup(node){
     <h3>Envelope</h3>
     <div class="cond-row"><label>Attack</label><input id="ep-atk" type="number" min="1" max="30000" value="${node.attack||100}" style="width:70px"><span style="font-size:11px;color:#666">ms</span></div>
     <div class="cond-row"><label>Release</label><input id="ep-rel" type="number" min="1" max="30000" value="${node.release||500}" style="width:70px"><span style="font-size:11px;color:#666">ms</span></div>
+    <div class="cond-row"><label>Floor</label><input id="ep-floor" type="range" min="0" max="100" value="${Math.round((node.floor||0)*100)}" style="width:80px"><span id="ep-floor-val" style="font-size:11px;color:#666;min-width:30px;text-align:right">${Math.round((node.floor||0)*100)}%</span></div>
     <div class="cond-row"><label>Amp</label><input id="ep-amp" type="range" min="0" max="100" value="${Math.round((node.amp!=null?node.amp:1)*100)}" style="width:80px"><span id="ep-amp-val" style="font-size:11px;color:#666;min-width:30px;text-align:right">${Math.round((node.amp!=null?node.amp:1)*100)}%</span></div>
     <div class="cond-btns">
       <div id="ep-ok">OK</div>
@@ -1726,13 +1731,15 @@ function openEnvPopup(node){
     </div>
   `;
   document.body.appendChild(popup);
+  document.getElementById('ep-floor').addEventListener('input',()=>{document.getElementById('ep-floor-val').textContent=document.getElementById('ep-floor').value+'%'});
   document.getElementById('ep-amp').addEventListener('input',()=>{document.getElementById('ep-amp-val').textContent=document.getElementById('ep-amp').value+'%'});
   document.getElementById('ep-ok').addEventListener('pointerdown',e=>{
     e.preventDefault();
     send({cmd:'env_set',id:node.id,
       attack:parseInt(document.getElementById('ep-atk').value||100),
       release:parseInt(document.getElementById('ep-rel').value||500),
-      amp:parseInt(document.getElementById('ep-amp').value)/100});
+      amp:parseInt(document.getElementById('ep-amp').value)/100,
+      floor:parseInt(document.getElementById('ep-floor').value)/100});
     closePopup();
   });
   document.getElementById('ep-del').addEventListener('pointerdown',e=>{

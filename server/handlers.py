@@ -233,7 +233,7 @@ async def websocket_endpoint(ws: WebSocket):
             elif cmd == "env_create":
                 sd = config["scene_data"][config["scene"]]
                 eid = sd.get("next_env_id", 1)
-                node = {"id": eid, "attack": 100, "release": 500, "amp": 1.0, "outputs": []}
+                node = {"id": eid, "attack": 100, "release": 500, "amp": 1.0, "floor": 0.0, "outputs": []}
                 sd.setdefault("envelope_nodes", []).append(node)
                 sd["next_env_id"] = eid + 1
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
@@ -262,6 +262,7 @@ async def websocket_endpoint(ws: WebSocket):
                         if "attack" in data: n["attack"] = int(data["attack"])
                         if "release" in data: n["release"] = int(data["release"])
                         if "amp" in data: n["amp"] = float(data["amp"])
+                        if "floor" in data: n["floor"] = float(data["floor"])
                         break
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "env_add_output":

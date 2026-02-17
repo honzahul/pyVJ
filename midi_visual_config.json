@@ -1,38 +1,630 @@
 {
+  "scene": "forest",
   "params": {
-    "speed": 0.79,
+    "speed": 0.06782378182718973,
     "fog": 0.4,
-    "zoom": 0.11,
+    "zoom": 0.5396866798400879,
     "grain": 0.08,
-    "cloudcover": 0.3,
-    "cloudspeed": 0.4,
-    "edgeglow": 0.55,
-    "edgespeed": 0.15,
-    "orbspeed": 0.4
+    "quality": 0.52,
+    "desat": 0.8,
+    "quake_amt": 0.06,
+    "tear_amt": 0.06,
+    "corrupt_amt": 0.06,
+    "displace_amt": 0.04,
+    "noise_amt": 0.03
   },
-  "toggles": {
-    "slow": false
-  },
-  "midi_map": {
-    "dev:1:ch11:note:36": {
-      "target": "edgepulse",
-      "type": "trigger"
+  "scene_data": {
+    "city": {
+      "params": {
+        "cloudcover": 0.3,
+        "cloudspeed": 0.4,
+        "edgeglow": 0.0,
+        "orbspeed": 0.4
+      },
+      "midi_routes": [],
+      "logic_nodes": [],
+      "envelope_nodes": [],
+      "lfo_nodes": [],
+      "threshold_nodes": [],
+      "next_route_id": 1,
+      "next_logic_id": 1,
+      "next_env_id": 1,
+      "next_lfo_id": 1,
+      "next_threshold_id": 1,
+      "diagram_positions": {},
+      "visible_outputs": []
     },
-    "dev:1:ch4:note:36": {
-      "target": "orbs",
-      "type": "trigger"
+    "clouds": {
+      "params": {
+        "cloudcover": 0.3,
+        "cloudspeed": 0.4,
+        "edgeglow": 0.3,
+        "edgespeed": 0.4,
+        "orbspeed": 0.4
+      },
+      "midi_routes": [
+        {
+          "id": 1,
+          "input": "dev:1:ch11:note:36",
+          "output": "trigger:edgepulse",
+          "condition": {
+            "mode": "always",
+            "prob": 0.5,
+            "every_pos": 1,
+            "every_total": 4
+          },
+          "mode": "trigger"
+        },
+        {
+          "id": 2,
+          "input": "dev:1:ch4:note:36",
+          "output": "trigger:orbs",
+          "condition": {
+            "mode": "always",
+            "prob": 0.5,
+            "every_pos": 1,
+            "every_total": 4
+          },
+          "mode": "trigger"
+        },
+        {
+          "id": 3,
+          "input": "dev:1:ch1:note:36",
+          "output": "trigger:rays",
+          "condition": {
+            "mode": "always",
+            "prob": 0.5,
+            "every_pos": 1,
+            "every_total": 4
+          },
+          "mode": "trigger"
+        },
+        {
+          "id": 4,
+          "input": "dev:1:ch8:note:36",
+          "output": "trigger:corrupt",
+          "condition": {
+            "mode": "always",
+            "prob": 0.5,
+            "every_pos": 1,
+            "every_total": 4
+          },
+          "mode": "trigger"
+        },
+        {
+          "id": 5,
+          "input": "dev:1:ch3:note:36",
+          "output": "trigger:pulse",
+          "condition": {
+            "mode": "always",
+            "prob": 0.5,
+            "every_pos": 1,
+            "every_total": 4
+          },
+          "mode": "trigger"
+        }
+      ],
+      "logic_nodes": [
+        {
+          "id": 1,
+          "type": "AND",
+          "mode": "gate",
+          "outputs": [
+            {
+              "target": "env:1:trig",
+              "condition": {}
+            }
+          ],
+          "window": 100
+        },
+        {
+          "id": 2,
+          "type": "AND",
+          "mode": "gate",
+          "outputs": [
+            {
+              "target": "env:4:trig",
+              "condition": {}
+            }
+          ],
+          "window": 100
+        }
+      ],
+      "envelope_nodes": [
+        {
+          "id": 1,
+          "attack": 100,
+          "release": 500,
+          "amp": 1.0,
+          "outputs": [
+            {
+              "target": "trigger:rays",
+              "condition": {}
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "attack": 100,
+          "release": 500,
+          "amp": 1.0,
+          "outputs": [
+            {
+              "target": "trigger:edgepulse",
+              "condition": {}
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "attack": 100,
+          "release": 500,
+          "amp": 1.0,
+          "outputs": []
+        }
+      ],
+      "lfo_nodes": [
+        {
+          "id": 1,
+          "wave": "saw",
+          "rate": 0.2,
+          "sync": false,
+          "div": 24,
+          "amp": 1.0,
+          "outputs": [
+            {
+              "target": "thr:2:val",
+              "condition": {}
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "wave": "sine",
+          "rate": 1.0,
+          "sync": false,
+          "div": 24,
+          "amp": 1.0,
+          "outputs": [
+            {
+              "target": "thr:1:val",
+              "condition": {}
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "wave": "sine",
+          "rate": 0.3,
+          "sync": false,
+          "div": 24,
+          "amp": 1.0,
+          "outputs": [
+            {
+              "target": "thr:3:val",
+              "condition": {}
+            }
+          ]
+        }
+      ],
+      "threshold_nodes": [
+        {
+          "id": 1,
+          "threshold": 0.5,
+          "mode": "gate",
+          "outputs": [
+            {
+              "target": "logic:1:0",
+              "condition": {}
+            },
+            {
+              "target": "env:2:trig",
+              "condition": {}
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "threshold": 0.33,
+          "mode": "gate",
+          "outputs": [
+            {
+              "target": "logic:1:1",
+              "condition": {
+                "mode": "always",
+                "prob": 0.5,
+                "every_pos": 1,
+                "every_total": 4
+              }
+            },
+            {
+              "target": "logic:2:1",
+              "condition": {}
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "threshold": 0.5,
+          "mode": "gate",
+          "outputs": [
+            {
+              "target": "logic:2:0",
+              "condition": {}
+            }
+          ]
+        }
+      ],
+      "next_route_id": 6,
+      "next_logic_id": 3,
+      "next_env_id": 5,
+      "next_lfo_id": 4,
+      "next_threshold_id": 4,
+      "diagram_positions": {
+        "input:dev:1:ch3:note:36": {
+          "x": 463.75,
+          "y": 10
+        },
+        "input:dev:1:ch4:note:36": {
+          "x": 463.75,
+          "y": 42
+        },
+        "input:dev:1:ch1:note:36": {
+          "x": 463.75,
+          "y": 74
+        },
+        "input:dev:1:ch8:note:36": {
+          "x": 463.75,
+          "y": 106
+        },
+        "input:dev:1:ch11:note:36": {
+          "x": 463.75,
+          "y": 138
+        },
+        "output:trigger:pulse": {
+          "x": 1874,
+          "y": 0
+        },
+        "output:trigger:corrupt": {
+          "x": 1860,
+          "y": 42
+        },
+        "output:trigger:edgepulse": {
+          "x": 1980,
+          "y": 152
+        },
+        "output:trigger:orbs": {
+          "x": 1860,
+          "y": 106
+        },
+        "output:trigger:rays": {
+          "x": 1860,
+          "y": 138
+        },
+        "env:1": {
+          "x": 1601,
+          "y": 241
+        },
+        "lfo:1": {
+          "x": 1075,
+          "y": 294
+        },
+        "lfo:2": {
+          "x": 1074,
+          "y": 161
+        },
+        "thr:1": {
+          "x": 1236,
+          "y": 198
+        },
+        "thr:2": {
+          "x": 1263,
+          "y": 325
+        },
+        "logic:1": {
+          "x": 1448,
+          "y": 249
+        },
+        "env:2": {
+          "x": 1527,
+          "y": 358
+        },
+        "lfo:3": {
+          "x": 985,
+          "y": 424
+        },
+        "thr:3": {
+          "x": 1175,
+          "y": 428
+        },
+        "output:trigger:displace": {
+          "x": 1807,
+          "y": 379
+        },
+        "env:3": {
+          "x": 1338,
+          "y": 436
+        },
+        "output:trigger:wireframe": {
+          "x": 1804,
+          "y": 448
+        },
+        "logic:2": {
+          "x": 1332,
+          "y": 555
+        },
+        "env:4": {
+          "x": 1571,
+          "y": 508
+        }
+      },
+      "visible_outputs": [
+        "trigger:displace",
+        "trigger:wireframe"
+      ]
     },
-    "dev:1:ch1:note:36": {
-      "target": "rays",
-      "type": "trigger"
+    "forest": {
+      "params": {
+        "cloudcover": 0.66,
+        "cloudspeed": 0.4,
+        "edgeglow": 1.0,
+        "orbspeed": 0.4,
+        "doorvis": 0.96,
+        "doorlightint": 0.521073056834284,
+        "veinred": 0.0
+      },
+      "midi_routes": [
+        {
+          "id": 2,
+          "input": "dev:1:ch11:note:36",
+          "output": "env:1:trig",
+          "mode": "trigger",
+          "condition": {
+            "mode": "always",
+            "prob": 0.5,
+            "every_pos": 1,
+            "every_total": 4
+          }
+        },
+        {
+          "id": 4,
+          "input": "dev:1:ch4:note:36",
+          "output": "lfo:1:trig",
+          "mode": "trigger",
+          "condition": {
+            "mode": "always",
+            "prob": 0.5,
+            "every_pos": 1,
+            "every_total": 4
+          }
+        },
+        {
+          "id": 5,
+          "input": "dev:1:ch11:note:36",
+          "output": "lfo:2:trig",
+          "mode": "trigger",
+          "condition": {
+            "mode": "always",
+            "prob": 0.5,
+            "every_pos": 1,
+            "every_total": 4
+          }
+        },
+        {
+          "id": 7,
+          "input": "dev:1:ch1:note:36",
+          "output": "env:2:trig",
+          "mode": "trigger",
+          "condition": {
+            "mode": "always",
+            "prob": 0.5,
+            "every_pos": 1,
+            "every_total": 4
+          }
+        }
+      ],
+      "logic_nodes": [],
+      "envelope_nodes": [
+        {
+          "id": 1,
+          "attack": 100,
+          "release": 500,
+          "amp": 1.0,
+          "outputs": [
+            {
+              "target": "param:speed",
+              "condition": {}
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "attack": 100,
+          "release": 500,
+          "amp": 1.0,
+          "outputs": [
+            {
+              "target": "trigger:wireframe",
+              "condition": {}
+            }
+          ]
+        }
+      ],
+      "lfo_nodes": [
+        {
+          "id": 1,
+          "wave": "random",
+          "rate": 0.11,
+          "sync": false,
+          "div": 24,
+          "amp": 1.0,
+          "outputs": [
+            {
+              "target": "param:doorlightint",
+              "condition": {}
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "wave": "random",
+          "rate": 0.51,
+          "sync": false,
+          "div": 24,
+          "amp": 1.0,
+          "outputs": [
+            {
+              "target": "thr:1:val",
+              "condition": {}
+            },
+            {
+              "target": "env:1:rel",
+              "condition": {}
+            }
+          ]
+        }
+      ],
+      "threshold_nodes": [
+        {
+          "id": 1,
+          "threshold": 0.5,
+          "mode": "gate",
+          "outputs": [
+            {
+              "target": "trigger:doorlight",
+              "condition": {}
+            }
+          ]
+        }
+      ],
+      "next_route_id": 8,
+      "next_logic_id": 1,
+      "next_env_id": 3,
+      "next_lfo_id": 3,
+      "next_threshold_id": 2,
+      "diagram_positions": {
+        "input:dev:1:ch3:note:36": {
+          "x": 10,
+          "y": 10
+        },
+        "input:dev:1:ch4:note:36": {
+          "x": 10,
+          "y": 42
+        },
+        "input:dev:1:ch1:note:36": {
+          "x": 10,
+          "y": 74
+        },
+        "input:dev:1:ch8:note:36": {
+          "x": 10,
+          "y": 106
+        },
+        "input:dev:1:ch11:note:36": {
+          "x": 10,
+          "y": 138
+        },
+        "output:trigger:edgepulse": {
+          "x": 824,
+          "y": 0
+        },
+        "env:1": {
+          "x": 427,
+          "y": 155
+        },
+        "lfo:1": {
+          "x": 336,
+          "y": 0
+        },
+        "output:trigger:doorlight": {
+          "x": 746,
+          "y": 161
+        },
+        "output:param:doorlightint": {
+          "x": 607,
+          "y": 57
+        },
+        "thr:1": {
+          "x": 535,
+          "y": 106
+        },
+        "lfo:2": {
+          "x": 357,
+          "y": 78
+        },
+        "output:param:speed": {
+          "x": 648,
+          "y": 200
+        },
+        "output:param:zoom": {
+          "x": 629,
+          "y": 244
+        },
+        "output:trigger:flash": {
+          "x": 465,
+          "y": 250
+        },
+        "env:2": {
+          "x": 122,
+          "y": 206
+        },
+        "output:trigger:wireframe": {
+          "x": 337,
+          "y": 189
+        }
+      },
+      "visible_outputs": [
+        "trigger:edgepulse",
+        "trigger:doorlight",
+        "param:doorlightint",
+        "param:speed",
+        "param:zoom",
+        "trigger:flash",
+        "trigger:wireframe"
+      ]
     },
-    "dev:1:ch8:note:36": {
-      "target": "corrupt",
-      "type": "trigger"
-    },
-    "dev:1:ch3:note:36": {
-      "target": "pulse",
-      "type": "trigger"
+    "planet": {
+      "params": {
+        "morph": 0.0,
+        "cloudcover": 0.3,
+        "cloudspeed": 0.4,
+        "edgeglow": 0.0,
+        "edgespeed": 0.4,
+        "orbspeed": 0.4
+      },
+      "midi_routes": [],
+      "logic_nodes": [],
+      "envelope_nodes": [],
+      "lfo_nodes": [],
+      "threshold_nodes": [],
+      "next_route_id": 1,
+      "next_logic_id": 1,
+      "next_env_id": 1,
+      "next_lfo_id": 1,
+      "next_threshold_id": 1,
+      "diagram_positions": {},
+      "visible_outputs": []
     }
+  },
+  "midi_inputs": [
+    "dev:1:ch3:note:36",
+    "dev:1:ch4:note:36",
+    "dev:1:ch1:note:36",
+    "dev:1:ch8:note:36",
+    "dev:1:ch11:note:36"
+  ],
+  "midi_devices": [
+    {
+      "index": 1,
+      "port": "OXI ONE 0",
+      "enabled": true
+    }
+  ],
+  "input_aliases": {},
+  "clock_settings": {},
+  "display_settings": {
+    "width": 1280,
+    "height": 720,
+    "fullscreen": false,
+    "display": 0
   }
 }

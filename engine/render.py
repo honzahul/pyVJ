@@ -294,11 +294,11 @@ void main(){
             su('grn', p["grain"]["value"])
             su('pulse', config["triggers"]["pulse"]["value"])
             su('flash', config["triggers"]["flash"]["value"])
-            su('quake', config["triggers"]["quake"]["value"])
-            su('tear', config["triggers"]["tear"]["value"])
-            su('corrupt', config["triggers"]["corrupt"]["value"])
-            su('displace', config["triggers"]["displace"]["value"])
-            su('noi', config["triggers"]["noise"]["value"])
+            su('quake', config["triggers"]["quake"]["value"] * p["quake_amt"]["value"])
+            su('tear', config["triggers"]["tear"]["value"] * p["tear_amt"]["value"])
+            su('corrupt', config["triggers"]["corrupt"]["value"] * p["corrupt_amt"]["value"])
+            su('displace', config["triggers"]["displace"]["value"] * p["displace_amt"]["value"])
+            su('noi', config["triggers"]["noise"]["value"] * p["noise_amt"]["value"])
 
             # Per-scene uniforms (dynamic from uniform map)
             umap = uniform_maps.get(active_scene, {"params": {}, "triggers": {}})
@@ -309,8 +309,9 @@ void main(){
                 val = sd.get("triggers", {}).get(tname, {}).get("value", 0.0)
                 su(uniform_name, val)
 
-            # Scene desaturation
-            su('u_desat', get_scene(active_scene).get("desat", 1.0))
+            # Desaturation (global param, fallback to scene default)
+            desat_val = config.get("params", {}).get("desat", {}).get("value", get_scene(active_scene).get("desat", 1.0))
+            su('u_desat', desat_val)
 
             fbo.use()
             ctx.viewport = (0, 0, rw, rh)

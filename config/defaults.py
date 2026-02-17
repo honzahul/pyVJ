@@ -10,6 +10,12 @@ DEFAULT_CONFIG = {
         "zoom":    {"value": 0.5, "min": 0.0, "max": 1.0, "label": "Zoom"},
         "grain":   {"value": 0.25, "min": 0.0, "max": 1.0, "label": "Grain"},
         "quality": {"value": 0.5, "min": 0.25, "max": 1.0, "label": "Quality"},
+        "desat":   {"value": 0.8, "min": 0.0, "max": 1.0, "label": "Desaturate"},
+        "quake_amt":    {"value": 1.0, "min": 0.0, "max": 1.0, "label": "Quake Amt"},
+        "tear_amt":     {"value": 1.0, "min": 0.0, "max": 1.0, "label": "Tear Amt"},
+        "corrupt_amt":  {"value": 1.0, "min": 0.0, "max": 1.0, "label": "Corrupt Amt"},
+        "displace_amt": {"value": 1.0, "min": 0.0, "max": 1.0, "label": "Displace Amt"},
+        "noise_amt":    {"value": 1.0, "min": 0.0, "max": 1.0, "label": "Static Amt"},
     },
 
     # Global triggers (glitch effects — shared across all scenes)

@@ -545,7 +545,9 @@ def process_envelopes(dt):
                 st["phase"] = "idle"
 
         config_amp = env_node.get("amp", 1.0)
-        out_value = st["value"] * config_amp * st["amp_mod"]
+        floor_val = env_node.get("floor", 0.0)
+        envelope_shape = st["value"] * st["amp_mod"]
+        out_value = floor_val + envelope_shape * (config_amp - floor_val)
         out_value = max(0.0, min(1.0, out_value))
 
         for out_entry in env_node.get("outputs", []):
