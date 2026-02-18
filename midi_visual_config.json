@@ -1,16 +1,16 @@
 {
   "scene": "forest",
   "params": {
-    "speed": 0.06782378182718973,
+    "speed": 0.62,
     "fog": 0.4,
-    "zoom": 0.5396866798400879,
+    "zoom": 0.0,
     "grain": 0.08,
     "quality": 0.52,
-    "desat": 0.8,
+    "desat": 0.0,
     "quake_amt": 0.06,
     "tear_amt": 0.06,
     "corrupt_amt": 0.06,
-    "displace_amt": 0.04,
+    "displace_amt": 0.12,
     "noise_amt": 0.03
   },
   "scene_data": {
@@ -365,13 +365,14 @@
     },
     "forest": {
       "params": {
-        "cloudcover": 0.66,
+        "cloudcover": 0.0,
         "cloudspeed": 0.4,
         "edgeglow": 1.0,
         "orbspeed": 0.4,
         "doorvis": 0.96,
-        "doorlightint": 0.521073056834284,
-        "veinred": 0.0
+        "doorlightint": 0.12540493101843062,
+        "veinred": 1.0,
+        "doorapproach": 0.69
       },
       "midi_routes": [
         {
@@ -430,34 +431,24 @@
           "attack": 100,
           "release": 500,
           "amp": 1.0,
-          "outputs": [
-            {
-              "target": "param:speed",
-              "condition": {}
-            }
-          ]
+          "outputs": []
         },
         {
           "id": 2,
           "attack": 100,
           "release": 500,
           "amp": 1.0,
-          "outputs": [
-            {
-              "target": "trigger:wireframe",
-              "condition": {}
-            }
-          ]
+          "outputs": []
         }
       ],
       "lfo_nodes": [
         {
           "id": 1,
           "wave": "random",
-          "rate": 0.11,
+          "rate": 20.0,
           "sync": false,
           "div": 24,
-          "amp": 1.0,
+          "amp": 0.17,
           "outputs": [
             {
               "target": "param:doorlightint",
@@ -584,25 +575,117 @@
     },
     "planet": {
       "params": {
-        "morph": 0.0,
+        "morph": 1.0,
         "cloudcover": 0.3,
         "cloudspeed": 0.4,
         "edgeglow": 0.0,
         "edgespeed": 0.4,
-        "orbspeed": 0.4
+        "orbspeed": 0.11
       },
-      "midi_routes": [],
+      "midi_routes": [
+        {
+          "id": 1,
+          "input": "dev:1:ch11:note:36",
+          "output": "env:1:trig",
+          "mode": "trigger",
+          "condition": {
+            "mode": "always",
+            "prob": 0.5,
+            "every_pos": 1,
+            "every_total": 4
+          }
+        },
+        {
+          "id": 2,
+          "input": "dev:1:ch4:note:36",
+          "output": "env:2:trig",
+          "mode": "trigger",
+          "condition": {
+            "mode": "always",
+            "prob": 0.5,
+            "every_pos": 1,
+            "every_total": 4
+          }
+        }
+      ],
       "logic_nodes": [],
-      "envelope_nodes": [],
+      "envelope_nodes": [
+        {
+          "id": 1,
+          "attack": 100,
+          "release": 500,
+          "amp": 1.0,
+          "floor": 0.0,
+          "outputs": [
+            {
+              "target": "trigger:orbs",
+              "condition": {}
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "attack": 100,
+          "release": 500,
+          "amp": 1.0,
+          "floor": 0.0,
+          "outputs": [
+            {
+              "target": "param:edgeglow",
+              "condition": {}
+            }
+          ]
+        }
+      ],
       "lfo_nodes": [],
       "threshold_nodes": [],
-      "next_route_id": 1,
+      "next_route_id": 3,
       "next_logic_id": 1,
-      "next_env_id": 1,
+      "next_env_id": 3,
       "next_lfo_id": 1,
       "next_threshold_id": 1,
-      "diagram_positions": {},
-      "visible_outputs": []
+      "diagram_positions": {
+        "input:dev:1:ch3:note:36": {
+          "x": 10,
+          "y": 10
+        },
+        "input:dev:1:ch4:note:36": {
+          "x": 10,
+          "y": 42
+        },
+        "input:dev:1:ch1:note:36": {
+          "x": 10,
+          "y": 74
+        },
+        "input:dev:1:ch8:note:36": {
+          "x": 10,
+          "y": 106
+        },
+        "input:dev:1:ch11:note:36": {
+          "x": 10,
+          "y": 138
+        },
+        "output:trigger:orbs": {
+          "x": 956,
+          "y": 10
+        },
+        "env:1": {
+          "x": 617,
+          "y": 10
+        },
+        "env:2": {
+          "x": 461,
+          "y": 140
+        },
+        "output:param:edgeglow": {
+          "x": 821,
+          "y": 166
+        }
+      },
+      "visible_outputs": [
+        "trigger:orbs",
+        "param:edgeglow"
+      ]
     }
   },
   "midi_inputs": [
