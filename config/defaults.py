@@ -39,6 +39,7 @@ DEFAULT_CONFIG = {
     "midi_devices": [],
     "input_aliases": {},
     "clock_settings": {},
+    "audio_devices": [],
     "midi_learn": False,
     "midi_learn_target": None,
 }

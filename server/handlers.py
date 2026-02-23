@@ -453,6 +453,125 @@ async def websocket_endpoint(ws: WebSocket):
                 devices = config.get("midi_devices", [])
                 config["midi_devices"] = [d for d in devices if d["index"] != idx]
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
+            # ---- Audio Devices ----
+            elif cmd == "audio_add_device":
+                port_name = data.get("port")
+                if port_name:
+                    devices = config.get("audio_devices", [])
+                    existing_indices = [d["index"] for d in devices]
+                    next_idx = max(existing_indices, default=0) + 1
+                    devices.append({
+                        "index": next_idx, "port": port_name, "enabled": True,
+                        "buffer_size": int(data.get("buffer_size", 1024)),
+                        "sample_rate": int(data.get("sample_rate", 44100)),
+                    })
+                    config["audio_devices"] = devices
+                    st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "audio_remove_device":
+                idx = int(data.get("index", 0))
+                devices = config.get("audio_devices", [])
+                config["audio_devices"] = [d for d in devices if d["index"] != idx]
+                # Clear input on audio nodes referencing this device in all scenes
+                for sd_val in config["scene_data"].values():
+                    for n in sd_val.get("audio_nodes", []):
+                        if n.get("input") == f"device:{idx}":
+                            n["input"] = ""
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "audio_device_set":
+                idx = int(data.get("index", 0))
+                for d in config.get("audio_devices", []):
+                    if d["index"] == idx:
+                        if "buffer_size" in data:
+                            d["buffer_size"] = int(data["buffer_size"])
+                        if "sample_rate" in data:
+                            d["sample_rate"] = int(data["sample_rate"])
+                        if "enabled" in data:
+                            d["enabled"] = bool(data["enabled"])
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            # ---- Audio Nodes ----
+            elif cmd == "audio_create":
+                sd = config["scene_data"][config["scene"]]
+                atype = data.get("type", "envelope")
+                aid = sd.get("next_audio_id", 1)
+                default_settings = {
+                    "envelope": {"mode": "rms", "attack": 10, "release": 100, "gain": 40},
+                    "bandfilter": {"bands": 3, "freqs": [200, 2000]},
+                    "fft": {"bands": 8, "scale": "log", "smoothing": 0.8, "min_db": -60, "max_db": 0},
+                    "beat": {"sensitivity": 0.5, "min_interval_ms": 100},
+                }
+                node = {
+                    "id": aid, "type": atype, "input": "",
+                    "settings": default_settings.get(atype, {}),
+                    "outputs": [],
+                }
+                sd.setdefault("audio_nodes", []).append(node)
+                sd["next_audio_id"] = aid + 1
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "audio_delete":
+                sd = config["scene_data"][config["scene"]]
+                aid = int(data["id"])
+                sd["audio_nodes"] = [n for n in sd.get("audio_nodes", []) if n["id"] != aid]
+                # Remove references from other audio nodes that use this as input
+                prefix = f"audio:{aid}:"
+                for n in sd.get("audio_nodes", []):
+                    if n.get("input", "").startswith(prefix):
+                        n["input"] = ""
+                # Clean up runtime state
+                st.audio_node_buffers.pop(aid, None)
+                st.audio_node_values.pop(aid, None)
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "audio_set":
+                sd = config["scene_data"][config["scene"]]
+                aid = int(data["id"])
+                for n in sd.get("audio_nodes", []):
+                    if n["id"] == aid:
+                        if "settings" in data:
+                            n["settings"].update(data["settings"])
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "audio_set_input":
+                sd = config["scene_data"][config["scene"]]
+                aid = int(data["id"])
+                for n in sd.get("audio_nodes", []):
+                    if n["id"] == aid:
+                        n["input"] = data.get("input", "")
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "audio_add_output":
+                sd = config["scene_data"][config["scene"]]
+                aid = int(data["id"])
+                target = data["target"]
+                for n in sd.get("audio_nodes", []):
+                    if n["id"] == aid:
+                        outputs = n.setdefault("outputs", [])
+                        if not any(o["target"] == target for o in outputs):
+                            outputs.append({"target": target, "condition": {}})
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "audio_remove_output":
+                sd = config["scene_data"][config["scene"]]
+                aid = int(data["id"])
+                target = data["target"]
+                for n in sd.get("audio_nodes", []):
+                    if n["id"] == aid:
+                        n["outputs"] = [o for o in n.get("outputs", []) if o["target"] != target]
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "audio_set_output_condition":
+                sd = config["scene_data"][config["scene"]]
+                aid = int(data["id"])
+                target = data["target"]
+                cond = {"mode": data.get("mode", "always"), "prob": float(data.get("prob", 0.5)),
+                        "every_pos": int(data.get("every_pos", 1)), "every_total": int(data.get("every_total", 4))}
+                for n in sd.get("audio_nodes", []):
+                    if n["id"] == aid:
+                        for o in n.get("outputs", []):
+                            if o["target"] == target:
+                                o["condition"] = cond
+                                break
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "set_input_alias":
                 key = data.get("key", "")
                 alias = data.get("alias", "").strip()
@@ -509,6 +628,7 @@ def _build_save_data(config, DISPLAY):
         "midi_devices": config.get("midi_devices", []),
         "input_aliases": config.get("input_aliases", {}),
         "clock_settings": config.get("clock_settings", {}),
+        "audio_devices": config.get("audio_devices", []),
         "display_settings": {
             "width": DISPLAY["width"], "height": DISPLAY["height"],
             "fullscreen": DISPLAY["fullscreen"], "display": DISPLAY.get("display", 0),
@@ -529,6 +649,8 @@ def _build_save_data(config, DISPLAY):
             "next_threshold_id": sd.get("next_threshold_id", 1),
             "diagram_positions": sd.get("diagram_positions", {}),
             "visible_outputs": sd.get("visible_outputs", []),
+            "audio_nodes": sd.get("audio_nodes", []),
+            "next_audio_id": sd.get("next_audio_id", 1),
         }
     return save_data
 
@@ -566,11 +688,14 @@ def _apply_config(config, saved, DISPLAY):
                 sd["next_threshold_id"] = saved_sd.get("next_threshold_id", 1)
                 sd["diagram_positions"] = saved_sd.get("diagram_positions", {})
                 sd["visible_outputs"] = saved_sd.get("visible_outputs", [])
+                sd["audio_nodes"] = saved_sd.get("audio_nodes", [])
+                sd["next_audio_id"] = saved_sd.get("next_audio_id", 1)
 
     config["midi_inputs"] = saved.get("midi_inputs", [])
     config["midi_devices"] = saved.get("midi_devices", [])
     config["input_aliases"] = saved.get("input_aliases", {})
     config["clock_settings"] = saved.get("clock_settings", {})
+    config["audio_devices"] = saved.get("audio_devices", [])
     ds = saved.get("display_settings", {})
     if ds:
         if "width" in ds: DISPLAY["width"] = ds["width"]

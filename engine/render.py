@@ -13,7 +13,11 @@ import numpy as np
 import config.state as st
 from scenes import get_all_scenes, get_scene
 
-_SHADER_DIR = Path(__file__).parent.parent / "shaders"
+import sys
+if getattr(sys, 'frozen', False):
+    _SHADER_DIR = Path(sys._MEIPASS) / "shaders"
+else:
+    _SHADER_DIR = Path(__file__).parent.parent / "shaders"
 
 
 def _load_shader(name):
@@ -49,6 +53,17 @@ class RenderEngine:
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self):
+        try:
+            self._run_inner()
+        except Exception as e:
+            import traceback
+            print(f"RENDER CRASH: {e}")
+            traceback.print_exc()
+            import sys
+            sys.stdout.flush()
+            sys.stderr.flush()
+
+    def _run_inner(self):
         config = st.config
         DISPLAY = st.DISPLAY
 
@@ -111,9 +126,11 @@ class RenderEngine:
                 print(f"SHADER ERROR ({scene_name}): {e}")
 
         if not progs:
+            print("No shaders compiled, quitting")
             pygame.quit()
             return
 
+        print(f"{len(progs)} shaders compiled")
         active_scene = config.get("scene", "clouds")
         if active_scene not in progs:
             active_scene = next(iter(progs))
@@ -285,7 +302,30 @@ void main(){
                 for rid, val in st.gate_states.items():
                     if val > 0:
                         wire_act[f"route:{rid}"] = round(val, 3)
+                # Audio node activity
+                for audio_node in sd.get("audio_nodes", []):
+                    aid = audio_node["id"]
+                    av = st.audio_node_values.get(aid, {})
+                    level = av.get("level", 0.0)
+                    beat = av.get("beat", 0.0)
+                    bands = av.get("bands")
+                    val = 0.0
+                    if level > 0.01:
+                        val = level
+                    elif beat > 0.5:
+                        val = 1.0
+                    elif bands:
+                        val = max(bands) if bands else 0.0
+                    if val > 0.01:
+                        wire_act[f"audio:{aid}"] = round(val, 3)
                 st.broadcast_sync({"type": "state", "params": state_params, "triggers": state_triggers, "wires": wire_act})
+                # Audio levels for diagram visualization
+                if st.audio_node_values or st.audio_device_levels:
+                    st.broadcast_sync({"type": "audio_levels", "nodes": {
+                        str(k): v for k, v in st.audio_node_values.items()
+                    }, "devices": {
+                        str(k): round(v, 3) for k, v in st.audio_device_levels.items()
+                    }})
 
             # Global uniforms
             su('t', self.t)

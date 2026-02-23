@@ -44,6 +44,12 @@ lfo_states = {}  # lfo_id -> {phase, running, value, amp_mod, rate_mod, clock_ti
 # Threshold runtime state
 threshold_states = {}  # thr_id -> {value, above}
 
+# Audio runtime state
+audio_buffers = {}       # device_index -> numpy array (latest buffer from device)
+audio_node_buffers = {}  # node_id -> numpy array or dict of arrays (processed audio output)
+audio_node_values = {}   # node_id -> dict of current output values for UI
+audio_device_levels = {} # device_index -> float (RMS level 0-1)
+
 # Wire flash state (for one-shot node fires: logic, trigger-mode threshold)
 node_flash = {}  # "logic:{id}" or "thr:{id}" -> float (1.0 decays to 0.0)
 
@@ -77,6 +83,8 @@ def _make_scene_data(sdef):
         "next_threshold_id": 1,
         "diagram_positions": {},
         "visible_outputs": [],
+        "audio_nodes": [],
+        "next_audio_id": 1,
     }
     for pname, pdef in sdef.get("params", {}).items():
         sd["params"][pname] = {
@@ -119,11 +127,29 @@ def get_active_routes():
     return get_active_scene_data().get("midi_routes", [])
 
 
+def get_active_audio_nodes():
+    return get_active_scene_data().get("audio_nodes", [])
+
+
 def broadcast_sync(msg):
     if loop and connected_ws:
         data = json.dumps(msg)
         for ws in list(connected_ws):
             asyncio.run_coroutine_threadsafe(ws.send_text(data), loop)
+
+
+def _get_audio_ports():
+    """List available audio input devices."""
+    try:
+        import sounddevice as sdev
+        devices = sdev.query_devices()
+        return [
+            {"index": i, "name": d["name"], "channels": d["max_input_channels"],
+             "sample_rate": d["default_samplerate"]}
+            for i, d in enumerate(devices) if d["max_input_channels"] > 0
+        ]
+    except Exception:
+        return []
 
 
 def get_client_config():
@@ -170,6 +196,10 @@ def get_client_config():
         "visible_outputs": sd.get("visible_outputs", []),
         "input_aliases": config.get("input_aliases", {}),
         "clock_settings": config.get("clock_settings", {}),
+        "audio_nodes": sd.get("audio_nodes", []),
+        "audio_devices": config.get("audio_devices", []),
+        "audio_ports": _get_audio_ports(),
+        "audio_levels": {str(k): v for k, v in audio_node_values.items()},
         "display": {
             "width": DISPLAY["width"],
             "height": DISPLAY["height"],
@@ -898,6 +928,8 @@ def migrate_config(saved):
     saved.setdefault("next_env_id", 1)
     saved.setdefault("lfo_nodes", [])
     saved.setdefault("next_lfo_id", 1)
+
+    saved.setdefault("audio_devices", [])
 
     # Migrate old flat config (no scene_data) to per-scene format
     if "scene_data" not in saved:
