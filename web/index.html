@@ -31,6 +31,15 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 .action-btn:active{background:#1a1a2a}
 .section{background:#08080e;border:1px solid #151520;border-radius:6px;padding:10px;margin-bottom:10px;flex-shrink:0}
 .section-routing{flex:1;min-height:0;display:flex;flex-direction:column;margin-bottom:0}
+/* Collapsible device panels */
+.collapsible-header{display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none;padding:2px 0}
+.collapsible-header h2{margin:0;pointer-events:none}
+.collapsible-header .arrow{font-size:10px;color:#555;transition:transform .15s}
+.collapsible-header.open .arrow{transform:rotate(90deg)}
+.collapsible-header .dev-count{font-size:10px;color:#444;margin-left:4px}
+.collapsible-body{max-height:0;overflow:hidden;transition:max-height .2s ease-out}
+.collapsible-body.open{max-height:200px}
+.section.section-devices{margin-bottom:6px;padding:6px 10px}
 /* Tabs */
 .tab-bar{display:flex;gap:0;margin-bottom:10px;flex-shrink:0}
 .tab-btn{flex:1;padding:10px;text-align:center;font-size:13px;color:#555;background:#08080e;border:1px solid #1a1a2a;cursor:pointer;font-family:inherit;letter-spacing:1px;text-transform:uppercase;transition:all .15s}
@@ -61,6 +70,9 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 .block.output-block.connected{border-color:#444;color:#aaa}
 .block.output-block.has-route{border-left:3px solid #4f4}
 .block.output-block.scene-specific{border-right:3px solid #66f}
+.block.shader-output{border:1px solid #0aa;border-left:3px solid #0dd;color:#0cc;background:#0a1a1a}
+.block.shader-output:hover{border-color:#0dd}
+.block.shader-output.connected{border-color:#0dd;color:#0ff;box-shadow:0 0 6px rgba(0,220,220,.15)}
 .select-rect{position:absolute;border:1px solid #ffaa00;background:rgba(255,170,0,.08);pointer-events:none;z-index:3}
 .dev-badge{background:#1a3a1a;color:#4f4;padding:0 3px;border-radius:2px;font-size:9px;margin-right:3px}
 .input-label{display:flex;flex-direction:column;line-height:1.3}
@@ -85,7 +97,7 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 .logic-out-port{font-size:9px;color:#666;cursor:pointer;padding:1px 0;white-space:nowrap}
 .logic-out-port:hover{color:#ffaa00}
 .logic-out-port.connected{color:#4f4}
-.logic-out-port.add-out{color:#444;font-size:16px;padding:4px 6px;cursor:pointer;justify-content:flex-end}
+.logic-out-port.add-out{color:#444;font-size:18px;padding:6px 10px;min-width:28px;min-height:28px;cursor:pointer;justify-content:flex-end;display:flex;align-items:center;justify-content:center}
 .learn-input-btn{padding:8px 12px;border:1px dashed #444;border-radius:4px;background:transparent;color:#666;font-size:11px;cursor:pointer;text-align:center;font-family:inherit;transition:all .15s}
 .learn-input-btn:hover{border-color:#ffaa00;color:#ffaa00}
 .learn-input-btn.waiting{border-color:#ffaa00;color:#ffaa00;animation:blink .5s infinite}
@@ -118,7 +130,7 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 .env-out-port{font-size:9px;color:#666;cursor:pointer;padding:1px 0;white-space:nowrap}
 .env-out-port:hover{color:#44cc88}
 .env-out-port.connected{color:#4f4}
-.env-out-port.add-out{color:#444;font-size:16px;padding:4px 6px;cursor:pointer;justify-content:flex-end}
+.env-out-port.add-out{color:#444;font-size:18px;padding:6px 10px;min-width:28px;min-height:28px;cursor:pointer;display:flex;align-items:center;justify-content:center}
 /* LFO blocks */
 .lfo-block{border:1px solid #3a2a5a;border-radius:5px;background:#0e0e18;padding:0;cursor:grab;display:flex;flex-direction:row;align-items:stretch;min-width:80px;transition:border-color .15s,color .15s,box-shadow .15s;position:absolute;z-index:1;user-select:none}
 .lfo-block.dragging{cursor:grabbing;z-index:10;opacity:.85}
@@ -137,7 +149,7 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 .lfo-out-port{font-size:9px;color:#666;cursor:pointer;padding:1px 0;white-space:nowrap}
 .lfo-out-port:hover{color:#8866ff}
 .lfo-out-port.connected{color:#4f4}
-.lfo-out-port.add-out{color:#444;font-size:16px;padding:4px 6px;cursor:pointer;justify-content:flex-end}
+.lfo-out-port.add-out{color:#444;font-size:18px;padding:6px 10px;min-width:28px;min-height:28px;cursor:pointer;display:flex;align-items:center;justify-content:center}
 /* Threshold blocks */
 .thr-block{border:1px solid #5a4a1a;border-radius:5px;background:#0e0e18;padding:0;cursor:grab;display:flex;flex-direction:row;align-items:stretch;min-width:80px;transition:border-color .15s,color .15s,box-shadow .15s;position:absolute;z-index:1;user-select:none}
 .thr-block.dragging{cursor:grabbing;z-index:10;opacity:.85}
@@ -156,7 +168,7 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 .thr-out-port{font-size:9px;color:#666;cursor:pointer;padding:1px 0;white-space:nowrap}
 .thr-out-port:hover{color:#ccaa00}
 .thr-out-port.connected{color:#4f4}
-.thr-out-port.add-out{color:#444;font-size:16px;padding:4px 6px;cursor:pointer;justify-content:flex-end}
+.thr-out-port.add-out{color:#444;font-size:18px;padding:6px 10px;min-width:28px;min-height:28px;cursor:pointer;display:flex;align-items:center;justify-content:center}
 /* Audio blocks */
 .audio-block{border:1px solid #1a5a2a;border-radius:5px;background:#0e0e18;padding:0;cursor:grab;display:flex;flex-direction:row;align-items:stretch;min-width:80px;transition:border-color .15s,color .15s,box-shadow .15s;position:absolute;z-index:1;user-select:none}
 .audio-block.dragging{cursor:grabbing;z-index:10;opacity:.85}
@@ -177,7 +189,7 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 .audio-out-port{font-size:9px;color:#666;cursor:pointer;padding:1px 0;white-space:nowrap}
 .audio-out-port:hover{color:#4CAF50}
 .audio-out-port.connected{color:#4f4}
-.audio-out-port.add-out{color:#444;font-size:16px;padding:4px 6px;cursor:pointer;justify-content:flex-end}
+.audio-out-port.add-out{color:#444;font-size:18px;padding:6px 10px;min-width:28px;min-height:28px;cursor:pointer;display:flex;align-items:center;justify-content:center}
 /* Audio device blocks in diagram */
 .audio-dev-block{border:1px solid #1a5a2a;border-left:3px solid #4CAF50;border-radius:4px;background:#0e0e18;padding:6px 10px;font-size:11px;color:#888;cursor:grab;white-space:nowrap;transition:border-color .15s,color .15s,box-shadow .15s;position:absolute;z-index:1;user-select:none}
 .audio-dev-block.dragging{cursor:grabbing;z-index:10;opacity:.85}
@@ -208,20 +220,28 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 </div>
 
 <div id="tab-midi" class="tab-content">
-  <div class="section">
-    <h2>MIDI Devices</h2>
-    <div id="midi-devices"></div>
-    <div style="margin-top:6px;display:flex;gap:6px;align-items:center">
-      <select id="midi-port-sel" style="flex:1;background:#111;color:#ccc;border:1px solid #333;padding:6px;font-size:11px;font-family:inherit;border-radius:3px"><option value="">-- select port --</option></select>
-      <div class="action-btn" id="midi-add-btn" style="flex:0;padding:6px 12px;font-size:11px">+ Add</div>
+  <div class="section section-devices">
+    <div class="collapsible-header" id="midi-devices-header">
+      <span class="arrow">&#9654;</span><h2>MIDI Devices <span class="dev-count" id="midi-dev-count"></span></h2>
+    </div>
+    <div class="collapsible-body" id="midi-devices-body">
+      <div id="midi-devices" style="margin-top:6px"></div>
+      <div style="margin-top:6px;display:flex;gap:6px;align-items:center">
+        <select id="midi-port-sel" style="flex:1;background:#111;color:#ccc;border:1px solid #333;padding:6px;font-size:11px;font-family:inherit;border-radius:3px"><option value="">-- select port --</option></select>
+        <div class="action-btn" id="midi-add-btn" style="flex:0;padding:6px 12px;font-size:11px">+ Add</div>
+      </div>
     </div>
   </div>
-  <div class="section">
-    <h2>Audio Devices</h2>
-    <div id="audio-devices"></div>
-    <div style="margin-top:6px;display:flex;gap:6px;align-items:center">
-      <select id="audio-port-sel" style="flex:1;background:#111;color:#ccc;border:1px solid #333;padding:6px;font-size:11px;font-family:inherit;border-radius:3px"><option value="">-- select audio input --</option></select>
-      <div class="action-btn" id="audio-add-btn" style="flex:0;padding:6px 12px;font-size:11px">+ Add</div>
+  <div class="section section-devices">
+    <div class="collapsible-header" id="audio-devices-header">
+      <span class="arrow">&#9654;</span><h2>Audio Devices <span class="dev-count" id="audio-dev-count"></span></h2>
+    </div>
+    <div class="collapsible-body" id="audio-devices-body">
+      <div id="audio-devices" style="margin-top:6px"></div>
+      <div style="margin-top:6px;display:flex;gap:6px;align-items:center">
+        <select id="audio-port-sel" style="flex:1;background:#111;color:#ccc;border:1px solid #333;padding:6px;font-size:11px;font-family:inherit;border-radius:3px"><option value="">-- select audio input --</option></select>
+        <div class="action-btn" id="audio-add-btn" style="flex:0;padding:6px 12px;font-size:11px">+ Add</div>
+      </div>
     </div>
   </div>
   <div class="section section-routing">
@@ -415,6 +435,7 @@ function buildDeviceList(){
     h+='<div class="dev-item"><span class="dev-badge">Dev '+d.index+'</span><span>'+d.port+'</span><span class="del" data-dri="'+d.index+'">x</span></div>';
   }
   document.getElementById('midi-devices').innerHTML=h;
+  document.getElementById('midi-dev-count').textContent=devices.length>0?'('+devices.length+')':'';
   document.querySelectorAll('[data-dri]').forEach(el=>{el.addEventListener('pointerdown',e=>{e.preventDefault();send({cmd:'midi_remove_device',index:parseInt(el.dataset.dri)})})});
   const sel=document.getElementById('midi-port-sel');
   sel.innerHTML='<option value="">-- select port --</option>';
@@ -432,6 +453,7 @@ function buildAudioDeviceList(){
     h+='<div class="dev-item"><span class="dev-badge" style="background:#0a3a0a;color:#4CAF50">A'+d.index+'</span><span>'+d.port+' ('+d.sample_rate+'Hz, buf='+d.buffer_size+')</span><span class="del" data-adri="'+d.index+'">x</span></div>';
   }
   document.getElementById('audio-devices').innerHTML=h;
+  document.getElementById('audio-dev-count').textContent=devices.length>0?'('+devices.length+')':'';
   document.querySelectorAll('[data-adri]').forEach(el=>{el.addEventListener('pointerdown',e=>{e.preventDefault();send({cmd:'audio_remove_device',index:parseInt(el.dataset.adri)})})});
   const sel=document.getElementById('audio-port-sel');
   if(sel){
@@ -543,6 +565,8 @@ function getAllOutputs(){
   const outs=[];
   for(const[k,v]of Object.entries(cfg.triggers||{}))outs.push({key:'trigger:'+k,label:v.label,type:'trigger',scope:v.scope||'global'});
   for(const[k,v]of Object.entries(cfg.params||{}))outs.push({key:'param:'+k,label:v.label,type:'param',scope:v.scope||'global'});
+  outs.push({key:'shader:fft',label:'FFT \u2192 Shader',type:'shader',scope:'scene'});
+  outs.push({key:'shader:wave',label:'Wave \u2192 Shader',type:'shader',scope:'scene'});
   return outs;
 }
 
@@ -571,6 +595,24 @@ function posKey(type,id){ return type+':'+id; }
 function getPos(key){return diagramPositions[key]||null;}
 function setPos(key,x,y){diagramPositions[key]={x,y};}
 
+// Find a non-overlapping Y position for a new block at given x
+function findFreeY(x,startY,w,h,skipKey){
+  const pad=10;
+  let y=startY;
+  for(let i=0;i<30;i++){
+    let collision=false;
+    for(const [k,p] of Object.entries(diagramPositions)){
+      if(k===skipKey)continue;
+      // Estimate existing block size (approximate)
+      const bw=120,bh=BLOCK_H;
+      if(x<p.x+bw+pad && x+w+pad>p.x && y<p.y+bh+pad && y+h+pad>p.y){collision=true;break}
+    }
+    if(!collision)return y;
+    y+=BLOCK_H+BLOCK_GAP;
+  }
+  return y;
+}
+
 function autoLayout(){
   const diagram=document.getElementById('diagram');
   if(!diagram)return;
@@ -586,58 +628,82 @@ function autoLayout(){
   const envNodes=cfg.envelope_nodes||[];
   const lfoNodes=cfg.lfo_nodes||[];
 
-  // Inputs on left of viewport (only count new blocks for Y offset)
-  let newIdx=0;
+  // Inputs on left of viewport
   inputs.forEach(inp=>{
     const k=posKey('input',inp);
-    if(!getPos(k)) setPos(k, Math.min(vx+COL_PAD,CANVAS_W-150), Math.min(vy+COL_PAD+newIdx++*(BLOCK_H+BLOCK_GAP),CANVAS_H-BLOCK_H));
+    if(!getPos(k)){
+      const cx=Math.min(vx+COL_PAD,CANVAS_W-150);
+      const cy=findFreeY(cx,vy+COL_PAD,140,BLOCK_H,k);
+      setPos(k,cx,Math.min(cy,CANVAS_H-BLOCK_H));
+    }
   });
   // Outputs on right of viewport (only visible/connected)
   const connKeysAL=getConnectedOutputKeys();
   const visOutsAL=outputs.filter(out=>visibleOutputs.has(out.key)||connKeysAL.has(out.key));
-  newIdx=0;
   visOutsAL.forEach(out=>{
     const k=posKey('output',out.key);
-    if(!getPos(k)) setPos(k, Math.min(vx+vw-140,CANVAS_W-140), Math.min(vy+COL_PAD+newIdx++*(BLOCK_H+BLOCK_GAP),CANVAS_H-BLOCK_H));
+    if(!getPos(k)){
+      const cx=Math.min(vx+vw-140,CANVAS_W-140);
+      const cy=findFreeY(cx,vy+COL_PAD,130,BLOCK_H,k);
+      setPos(k,cx,Math.min(cy,CANVAS_H-BLOCK_H));
+    }
   });
   // Logic in middle of viewport
-  newIdx=0;
   logicNodes.forEach(ln=>{
     const k=posKey('logic',ln.id);
-    if(!getPos(k)) setPos(k, Math.min(vx+Math.floor(vw/2)-40,CANVAS_W-100), Math.min(vy+COL_PAD+newIdx++*(BLOCK_H+BLOCK_GAP+8),CANVAS_H-BLOCK_H));
+    if(!getPos(k)){
+      const cx=Math.min(vx+Math.floor(vw/2)-40,CANVAS_W-100);
+      const cy=findFreeY(cx,vy+COL_PAD,100,BLOCK_H+8,k);
+      setPos(k,cx,Math.min(cy,CANVAS_H-BLOCK_H));
+    }
   });
   // Envelopes at 60% width
-  newIdx=0;
   envNodes.forEach(en=>{
     const k=posKey('env',en.id);
-    if(!getPos(k)) setPos(k, Math.min(vx+Math.floor(vw*0.6)-40,CANVAS_W-100), Math.min(vy+COL_PAD+newIdx++*(BLOCK_H+BLOCK_GAP+8),CANVAS_H-BLOCK_H));
+    if(!getPos(k)){
+      const cx=Math.min(vx+Math.floor(vw*0.6)-40,CANVAS_W-100);
+      const cy=findFreeY(cx,vy+COL_PAD,100,BLOCK_H+8,k);
+      setPos(k,cx,Math.min(cy,CANVAS_H-BLOCK_H));
+    }
   });
   // LFOs at 35% width
-  newIdx=0;
   lfoNodes.forEach(ln=>{
     const k=posKey('lfo',ln.id);
-    if(!getPos(k)) setPos(k, Math.min(vx+Math.floor(vw*0.35)-40,CANVAS_W-100), Math.min(vy+COL_PAD+newIdx++*(BLOCK_H+BLOCK_GAP+8),CANVAS_H-BLOCK_H));
+    if(!getPos(k)){
+      const cx=Math.min(vx+Math.floor(vw*0.35)-40,CANVAS_W-100);
+      const cy=findFreeY(cx,vy+COL_PAD,100,BLOCK_H+8,k);
+      setPos(k,cx,Math.min(cy,CANVAS_H-BLOCK_H));
+    }
   });
   // Thresholds at 45% width
   const thrNodes=cfg.threshold_nodes||[];
-  newIdx=0;
   thrNodes.forEach(tn=>{
     const k=posKey('thr',tn.id);
-    if(!getPos(k)) setPos(k, Math.min(vx+Math.floor(vw*0.45)-40,CANVAS_W-100), Math.min(vy+COL_PAD+newIdx++*(BLOCK_H+BLOCK_GAP+8),CANVAS_H-BLOCK_H));
+    if(!getPos(k)){
+      const cx=Math.min(vx+Math.floor(vw*0.45)-40,CANVAS_W-100);
+      const cy=findFreeY(cx,vy+COL_PAD,100,BLOCK_H+8,k);
+      setPos(k,cx,Math.min(cy,CANVAS_H-BLOCK_H));
+    }
   });
   // Audio devices at 10% width (below inputs)
   const audioDevices=cfg.audio_devices||[];
-  newIdx=inputs.length;
   audioDevices.forEach(ad=>{
     const k=posKey('adev',ad.index);
-    if(!getPos(k)) setPos(k, Math.min(vx+COL_PAD,CANVAS_W-150), Math.min(vy+COL_PAD+newIdx++*(BLOCK_H+BLOCK_GAP),CANVAS_H-BLOCK_H));
+    if(!getPos(k)){
+      const cx=Math.min(vx+COL_PAD,CANVAS_W-150);
+      const cy=findFreeY(cx,vy+COL_PAD,140,BLOCK_H,k);
+      setPos(k,cx,Math.min(cy,CANVAS_H-BLOCK_H));
+    }
   });
   // Audio nodes at 30% width
   const audioNodes=cfg.audio_nodes||[];
-  newIdx=0;
   audioNodes.forEach(an=>{
     const k=posKey('audio',an.id);
-    if(!getPos(k)) setPos(k, Math.min(vx+Math.floor(vw*0.3)-40,CANVAS_W-100), Math.min(vy+COL_PAD+newIdx++*(BLOCK_H+BLOCK_GAP+8),CANVAS_H-BLOCK_H));
+    if(!getPos(k)){
+      const cx=Math.min(vx+Math.floor(vw*0.3)-40,CANVAS_W-100);
+      const cy=findFreeY(cx,vy+COL_PAD,100,BLOCK_H+8,k);
+      setPos(k,cx,Math.min(cy,CANVAS_H-BLOCK_H));
+    }
   });
 }
 
@@ -838,7 +904,7 @@ function buildDiagram(){
     el.dataset.audioId=an.id;
     // Left ports (audio input)
     let portsHtml='<div class="audio-ports">';
-    portsHtml+='<div class="audio-port'+(hasInput?' connected':'')+'" data-audio-in="'+an.id+'">in</div>';
+    portsHtml+='<div class="audio-port'+(hasInput?' connected':'')+'" data-audio-in="'+an.id+'" title="audio input"><span style="color:#4CAF50">\u25CF</span> in</div>';
     portsHtml+='</div>';
     // Body
     let bodyHtml='<div class="audio-body">';
@@ -863,13 +929,16 @@ function buildDiagram(){
     let outsHtml='<div class="audio-outs">';
     if(atype==='bandfilter'){
       for(let i=0;i<(settings.bands||3);i++){
-        outsHtml+='<div class="audio-out-port" data-audio-band-out="'+an.id+'" data-audio-band-idx="'+i+'" style="color:#4CAF50">b'+i+'</div>';
+        outsHtml+='<div class="audio-out-port" data-audio-band-out="'+an.id+'" data-audio-band-idx="'+i+'" style="color:#4CAF50" title="audio buffer"><span style="color:#4CAF50">\u25CF</span> b'+i+'</div>';
       }
     }
     for(let oi=0;oi<outs.length;oi++){
       const tgt=outs[oi].target||'';
-      const lbl=tgt.length>15?'...'+tgt.slice(-12):tgt;
-      outsHtml+='<div class="audio-out-port connected" data-audio-out="'+an.id+'" data-audio-out-idx="'+oi+'">'+lbl+'</div>';
+      const shortTgt=tgt.length>12?'...'+tgt.slice(-9):tgt;
+      const lbl=(atype==='fft'||atype==='bandfilter')&&outs[oi].band!=null?'b'+outs[oi].band+'\u2192'+shortTgt:shortTgt;
+      const dotClr=tgt.startsWith('param:')?'#888':tgt.startsWith('trigger:')?'#f44':'#48f';
+      const dotTip=tgt.startsWith('param:')?'value 0-1':tgt.startsWith('trigger:')?'trigger':'gate';
+      outsHtml+='<div class="audio-out-port connected" data-audio-out="'+an.id+'" data-audio-out-idx="'+oi+'" title="'+dotTip+'"><span style="color:'+dotClr+'">\u25CF</span> '+lbl+'</div>';
     }
     outsHtml+='<div class="audio-out-port add-out" data-audio-out="'+an.id+'" data-audio-out-idx="-1">+</div></div>';
     el.innerHTML=portsHtml+bodyHtml+outsHtml
@@ -890,15 +959,20 @@ function buildDiagram(){
   for(const tn of thrNodes)for(const o of(tn.outputs||[]))thrOutputsSet.add(o.target);
   const audioOutputsSet=new Set();
   for(const an of audioNodes)for(const o of(an.outputs||[]))audioOutputsSet.add(o.target);
+  // Shader source connections count as "connected"
+  const shaderConnected=new Set();
+  if(cfg.shader_fft_source!=null)shaderConnected.add('shader:fft');
+  if(cfg.shader_wave_source!=null)shaderConnected.add('shader:wave');
   const shownOutputs=outputs.filter(out=>
-    visibleOutputs.has(out.key)||routedOutputs.has(out.key)||
+    visibleOutputs.has(out.key)||routedOutputs.has(out.key)||shaderConnected.has(out.key)||
     logicOutputs.has(out.key)||envOutputs.has(out.key)||lfoOutputsSet.has(out.key)||thrOutputsSet.has(out.key)||audioOutputsSet.has(out.key));
   for(const out of shownOutputs){
     const k=posKey('output',out.key);
     const p=getPos(k)||{x:0,y:0};
-    const isConnected=routedOutputs.has(out.key)||logicOutputs.has(out.key)||envOutputs.has(out.key)||lfoOutputsSet.has(out.key)||thrOutputsSet.has(out.key)||audioOutputsSet.has(out.key);
+    const isShader=out.type==='shader';
+    const isConnected=shaderConnected.has(out.key)||routedOutputs.has(out.key)||logicOutputs.has(out.key)||envOutputs.has(out.key)||lfoOutputsSet.has(out.key)||thrOutputsSet.has(out.key)||audioOutputsSet.has(out.key);
     const el=document.createElement('div');
-    el.className='block output-block'+(isConnected?' has-route':'')+(out.scope==='scene'?' scene-specific':'');
+    el.className=isShader?'block shader-output'+(isConnected?' connected':''):('block output-block'+(isConnected?' has-route':'')+(out.scope==='scene'?' scene-specific':''));
     el.dataset.output=out.key;
     el.innerHTML=out.label+(!isConnected?'<span class="hide-btn" data-output-hide="'+out.key+'">x</span>':'');
     el.style.left=p.x+'px';el.style.top=p.y+'px';
@@ -1046,7 +1120,7 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
   });
 
   // Click output block
-  document.querySelectorAll('.output-block').forEach(el=>{
+  document.querySelectorAll('.output-block,.shader-output').forEach(el=>{
     el.addEventListener('click',e=>{
       if(el._wasDragged)return;
       if(connectingFrom&&connectingFrom.type==='output'&&connectingFrom.key===el.dataset.output){
@@ -1073,15 +1147,31 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
         connectingFrom=null;clearSelection();return;
       }
       if(connectingFrom&&connectingFrom.type==='audio-out'){
-        send({cmd:'audio_add_output',id:connectingFrom.aid,target:el.dataset.output});
+        const outKey2=el.dataset.output;
+        if(outKey2==='shader:fft'||outKey2==='shader:wave'){
+          send({cmd:'shader_set_source',which:outKey2==='shader:fft'?'fft':'wave',source:'node:'+connectingFrom.aid});
+        }else{
+          send({cmd:'audio_add_output',id:connectingFrom.aid,target:outKey2});
+        }
         connectingFrom=null;clearSelection();return;
       }
-      const hasRoutes=getRoutesForOutput(el.dataset.output).length>0;
-      if(!hasRoutes&&(cfg.midi_inputs||[]).length===0){
-        send({cmd:'midi_learn',output:el.dataset.output});
-        return;
+      if(connectingFrom&&connectingFrom.type==='audio-dev'){
+        const outKey2=el.dataset.output;
+        if(outKey2==='shader:fft'||outKey2==='shader:wave'){
+          send({cmd:'shader_set_source',which:outKey2==='shader:fft'?'fft':'wave',source:'dev:'+connectingFrom.devIdx});
+          connectingFrom=null;clearSelection();return;
+        }
       }
-      connectingFrom={type:'output',key:el.dataset.output};
+      const outKey=el.dataset.output;
+      const isShader=outKey.startsWith('shader:');
+      if(!isShader){
+        const hasRoutes=getRoutesForOutput(outKey).length>0;
+        if(!hasRoutes&&(cfg.midi_inputs||[]).length===0){
+          send({cmd:'midi_learn',output:outKey});
+          return;
+        }
+      }
+      connectingFrom={type:'output',key:outKey};
       clearSelection();el.classList.add('selected');
     });
   });
@@ -1297,6 +1387,11 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
         send({cmd:'audio_set_input',id:connectingFrom.aid,input:'device:'+devIdx});
         connectingFrom=null;clearSelection();return;
       }
+      if(connectingFrom&&connectingFrom.type==='output'&&(connectingFrom.key==='shader:wave'||connectingFrom.key==='shader:fft')){
+        const which=connectingFrom.key==='shader:fft'?'fft':'wave';
+        send({cmd:'shader_set_source',which:which,source:'dev:'+devIdx});
+        connectingFrom=null;clearSelection();return;
+      }
       connectingFrom={type:'audio-dev',devIdx:devIdx};
       clearSelection();el.classList.add('selected');
     });
@@ -1322,6 +1417,8 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
         send({cmd:'audio_set_input',id:aid,input:'audio:'+connectingFrom.aid+':band:'+connectingFrom.bandIdx});
         connectingFrom=null;clearSelection();return;
       }
+      const node=(cfg.audio_nodes||[]).find(n=>n.id===aid);
+      if(!connectingFrom&&node&&node.input){openAudioInputPopup(node);return;}
       connectingFrom={type:'audio-in',aid:aid};
       clearSelection();el.style.color='#ffaa00';
     });
@@ -1355,6 +1452,11 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
       }
       // "+" button — complete or start connecting
       if(connectingFrom&&connectingFrom.type==='audio-out'&&connectingFrom.aid===aid){
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='output'&&(connectingFrom.key==='shader:fft'||connectingFrom.key==='shader:wave')){
+        const which=connectingFrom.key==='shader:fft'?'fft':'wave';
+        send({cmd:'shader_set_source',which:which,source:'node:'+aid});
         connectingFrom=null;clearSelection();return;
       }
       if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in')){
@@ -1623,7 +1725,7 @@ function fitAll(){
 function clearSelection(){
   selectedSet.clear();
   document.querySelectorAll('.block.selected,.logic-block.selected,.env-block.selected,.lfo-block.selected,.thr-block.selected').forEach(b=>b.classList.remove('selected'));
-  document.querySelectorAll('.logic-port,.logic-out-port,.env-port,.env-out-port,.lfo-port,.lfo-out-port,.thr-port,.thr-out-port').forEach(p=>p.style.color='');
+  document.querySelectorAll('.logic-port,.logic-out-port,.env-port,.env-out-port,.lfo-port,.lfo-out-port,.thr-port,.thr-out-port,.audio-port,.audio-out-port').forEach(p=>p.style.color='');
 }
 
 function updateSelectionVisuals(){
@@ -1911,6 +2013,27 @@ function drawRoutes(){
       } else {pts.path.setAttribute('stroke-opacity','0.3')}
     }
   }
+
+  // Shader source connections (cyan lines)
+  function drawShaderWire(src,which){
+    if(!src)return;
+    let fromEl=null;
+    if(src.startsWith('node:')){
+      const nid=src.substring(5);
+      fromEl=document.querySelector('[data-audio-out="'+nid+'"][data-audio-out-idx="-1"]');
+    }else if(src.startsWith('dev:')){
+      const did=src.substring(4);
+      fromEl=document.querySelector('[data-adev-id="'+did+'"]');
+    }
+    const toEl=document.querySelector('[data-output="shader:'+which+'"]');
+    if(fromEl&&toEl){
+      const pts=drawLine(svg,R,fromEl,toEl,'#0dd',null,()=>{send({cmd:'shader_set_source',which:which,source:null})});
+      pts.path.setAttribute('stroke-width','3');
+      pts.path.setAttribute('stroke-opacity','0.7');
+    }
+  }
+  drawShaderWire(cfg.shader_fft_source,'fft');
+  drawShaderWire(cfg.shader_wave_source,'wave');
 }
 
 // ---- Route condition popup ----
@@ -2155,7 +2278,7 @@ function openLfoPopup(node){
       <option value="random"${node.wave==='random'?' selected':''}>Random (S&H)</option>
     </select></div>
     <div class="cond-row"><label>Sync</label><input id="lfp-sync" type="checkbox" ${isSync?'checked':''}  style="width:auto"></div>
-    <div class="cond-row" id="lfp-rate-row" style="display:${isSync?'none':'flex'}"><label>Rate</label><input id="lfp-rate" type="number" min="0.01" max="50" step="0.1" value="${node.rate||1}" style="width:70px"><span style="font-size:11px;color:#666">Hz</span></div>
+    <div class="cond-row" id="lfp-rate-row" style="display:${isSync?'none':'flex'}"><label>Rate</label><input id="lfp-rate" type="number" min="0.001" max="50" step="0.001" value="${node.rate||1}" style="width:70px"><span style="font-size:11px;color:#666">Hz</span></div>
     <div class="cond-row" id="lfp-div-row" style="display:${isSync?'flex':'none'}"><label>Division</label><select id="lfp-div">
       <option value="384"${node.div===384?' selected':''}>4/1</option>
       <option value="192"${node.div===192?' selected':''}>2/1</option>
@@ -2396,6 +2519,38 @@ function openAudioPopup(node){
   });
 }
 
+// ---- Audio Input Disconnect Popup ----
+function openAudioInputPopup(node){
+  closePopup();
+  const inp=node.input||'';
+  let srcLabel=inp;
+  if(inp.startsWith('device:')){
+    const dIdx=parseInt(inp.split(':')[1]);
+    const dev=(cfg.audio_devices||[]).find(d=>d.index===dIdx);
+    srcLabel='Device: '+(dev?dev.port:'#'+dIdx);
+  } else if(inp.startsWith('audio:')){
+    const parts=inp.split(':');
+    srcLabel='Audio: Node #'+parts[1]+' band '+parts[3];
+  }
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  popup.innerHTML=`
+    <h3>Audio Input</h3>
+    <div class="cond-row"><label>Source</label><span style="font-size:11px;color:#aaa">${srcLabel}</span></div>
+    <div class="cond-btns">
+      <div id="aip-ok">OK</div>
+      <div class="del-btn" id="aip-disc">Disconnect</div>
+    </div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('aip-ok').addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.getElementById('aip-disc').addEventListener('pointerdown',e=>{
+    e.preventDefault();send({cmd:'audio_set_input',id:node.id,input:''});closePopup();
+  });
+}
+
 // ---- Audio Output Condition Popup ----
 function openAudioCondPopup(node,outIdx){
   closePopup();
@@ -2403,12 +2558,23 @@ function openAudioCondPopup(node,outIdx){
   if(!outEntry)return;
   const cond=outEntry.condition||{};
   const mode=cond.mode||'always';
+  const isFFT=node.type==='fft';
+  const isBandNode=node.type==='fft'||node.type==='bandfilter';
+  const nBands=(node.settings||{}).bands||8;
+  const curBand=outEntry.band!=null?outEntry.band:0;
   const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
   overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
   document.body.appendChild(overlay);
   const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  let bandHtml='';
+  if(isBandNode){
+    let opts='';
+    for(let b=0;b<nBands;b++) opts+='<option value="'+b+'"'+(b===curBand?' selected':'')+'>'+b+'</option>';
+    bandHtml='<div class="cond-row"><label>Band</label><select id="cp-band">'+opts+'</select></div>';
+  }
   popup.innerHTML=`
     <h3>Output: ${getOutputLabel(outEntry.target)}</h3>
+    ${bandHtml}
     <div class="cond-row"><label>Mode</label><select id="cp-mode">
       <option value="always"${mode==='always'?' selected':''}>Always</option>
       <option value="prob"${mode==='prob'?' selected':''}>Probability</option>
@@ -2435,10 +2601,12 @@ function openAudioCondPopup(node,outIdx){
   document.getElementById('cp-ok').addEventListener('pointerdown',e=>{
     e.preventDefault();
     const m=document.getElementById('cp-mode').value;
-    send({cmd:'audio_set_output_condition',id:node.id,target:outEntry.target,mode:m,
+    const msg={cmd:'audio_set_output_condition',id:node.id,target:outEntry.target,mode:m,
       prob:parseInt(document.getElementById('cp-prob').value||50)/100,
       every_pos:parseInt(document.getElementById('cp-epos').value||1),
-      every_total:parseInt(document.getElementById('cp-etot').value||4)});
+      every_total:parseInt(document.getElementById('cp-etot').value||4)};
+    if(isBandNode) msg.band=parseInt(document.getElementById('cp-band').value);
+    send(msg);
     closePopup();
   });
   document.getElementById('cp-del').addEventListener('pointerdown',e=>{
@@ -2569,6 +2737,8 @@ function closePopup(){
 // ---- Init ----
 document.getElementById('midi-add-btn').addEventListener('pointerdown',e=>{e.preventDefault();const sel=document.getElementById('midi-port-sel');if(sel.value)send({cmd:'midi_add_device',port:sel.value})});
 document.getElementById('audio-add-btn').addEventListener('pointerdown',e=>{e.preventDefault();const sel=document.getElementById('audio-port-sel');if(sel.value)send({cmd:'audio_add_device',port:sel.value})});
+document.getElementById('midi-devices-header').addEventListener('click',()=>{document.getElementById('midi-devices-header').classList.toggle('open');document.getElementById('midi-devices-body').classList.toggle('open')});
+document.getElementById('audio-devices-header').addEventListener('click',()=>{document.getElementById('audio-devices-header').classList.toggle('open');document.getElementById('audio-devices-body').classList.toggle('open')});
 document.getElementById('save-btn').addEventListener('pointerdown',e=>{e.preventDefault();send({cmd:'save_config'})});
 document.getElementById('load-btn').addEventListener('pointerdown',e=>{e.preventDefault();send({cmd:'load_config'})});
 document.getElementById('export-btn').addEventListener('pointerdown',e=>{

@@ -199,6 +199,23 @@ class AudioEngine:
 
     def _process_frame(self, dt):
         """Process all audio nodes for the active scene."""
+        # Always populate audio buffers for devices referenced by shader sources
+        sd = st.get_active_scene_data()
+        shader_dev_idxs = set()
+        for src_key in (sd.get("shader_fft_source"), sd.get("shader_wave_source")):
+            if src_key and isinstance(src_key, str) and src_key.startswith("dev:"):
+                shader_dev_idxs.add(int(src_key[4:]))
+        for dev_idx in shader_dev_idxs:
+            dev_cfg = None
+            for d in st.config.get("audio_devices", []):
+                if d["index"] == dev_idx:
+                    dev_cfg = d
+                    break
+            bs = dev_cfg.get("buffer_size", 1024) if dev_cfg else 1024
+            buf = self._get_latest_buffer(dev_idx, bs)
+            if buf is not None:
+                st.audio_buffers[dev_idx] = buf
+
         nodes = st.get_active_audio_nodes()
         if not nodes:
             return
@@ -223,6 +240,7 @@ class AudioEngine:
                         break
                 bs = dev_cfg.get("buffer_size", 1024) if dev_cfg else 1024
                 buf = self._get_latest_buffer(dev_idx, bs)
+                st.audio_buffers[dev_idx] = buf
             elif inp.startswith("audio:"):
                 parts = inp.split(":")
                 src_id = int(parts[1])
@@ -248,9 +266,9 @@ class AudioEngine:
                 band_bufs = self._process_bandfilter(nid, buf, settings)
                 frame_buffers[nid] = band_bufs
                 st.audio_node_buffers[nid] = band_bufs
-                st.audio_node_values[nid] = {
-                    "bands": [float(np.sqrt(np.mean(b ** 2))) for b in band_bufs.values()]
-                }
+                band_vals = [float(np.sqrt(np.mean(b ** 2))) for b in band_bufs.values()]
+                st.audio_node_values[nid] = {"bands": band_vals}
+                self._write_fft_outputs(node, band_vals)
             elif ntype == "fft":
                 band_vals = self._process_fft(nid, buf, settings)
                 st.audio_node_values[nid] = {"bands": band_vals}
@@ -270,13 +288,14 @@ class AudioEngine:
             st.write_to_target(target, value)
 
     def _write_fft_outputs(self, node, band_vals):
-        """Write per-band FFT values to indexed outputs."""
-        outputs = node.get("outputs", [])
-        for i, val in enumerate(band_vals):
-            if i < len(outputs):
-                target = outputs[i].get("target")
-                if target:
-                    st.write_to_target(target, val)
+        """Write per-band FFT values to outputs using explicit band mapping."""
+        for out in node.get("outputs", []):
+            target = out.get("target")
+            if not target:
+                continue
+            band = out.get("band")
+            if band is not None and 0 <= band < len(band_vals):
+                st.write_to_target(target, band_vals[band])
 
     # ---- Envelope Follower ----
 
@@ -357,12 +376,12 @@ class AudioEngine:
 
             # Apply filter with state continuity
             fs = self.filter_states[state_key]
-            if band_key not in fs or fs[band_key]["sos"].shape != sos.shape:
+            if band_key not in fs or not np.array_equal(fs[band_key]["sos"], sos):
                 zi = sosfilt_zi(sos) * buf[0]
                 fs[band_key] = {"sos": sos, "zi": zi}
 
             filtered, fs[band_key]["zi"] = sosfilt(
-                fs[band_key]["sos"], buf, zi=fs[band_key]["zi"]
+                sos, buf, zi=fs[band_key]["zi"]
             )
             bands[band_key] = filtered.astype(np.float32)
 

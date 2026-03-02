@@ -1,5 +1,6 @@
 """FastAPI application and index route."""
 
+import sys
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -7,7 +8,10 @@ from fastapi.responses import HTMLResponse
 
 app = FastAPI()
 
-_WEB_DIR = Path(__file__).parent.parent / "web"
+if getattr(sys, 'frozen', False):
+    _WEB_DIR = Path(sys._MEIPASS) / "web"
+else:
+    _WEB_DIR = Path(__file__).parent.parent / "web"
 
 
 @app.get("/")

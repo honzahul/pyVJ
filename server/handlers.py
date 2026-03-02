@@ -476,6 +476,12 @@ async def websocket_endpoint(ws: WebSocket):
                     for n in sd_val.get("audio_nodes", []):
                         if n.get("input") == f"device:{idx}":
                             n["input"] = ""
+                    # Clear shader sources if they referenced this device
+                    dev_ref = f"dev:{idx}"
+                    if sd_val.get("shader_fft_source") == dev_ref:
+                        sd_val["shader_fft_source"] = None
+                    if sd_val.get("shader_wave_source") == dev_ref:
+                        sd_val["shader_wave_source"] = None
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "audio_device_set":
                 idx = int(data.get("index", 0))
@@ -517,6 +523,12 @@ async def websocket_endpoint(ws: WebSocket):
                 for n in sd.get("audio_nodes", []):
                     if n.get("input", "").startswith(prefix):
                         n["input"] = ""
+                # Clear shader source if it referenced this node
+                node_ref = f"node:{aid}"
+                if sd.get("shader_fft_source") == node_ref:
+                    sd["shader_fft_source"] = None
+                if sd.get("shader_wave_source") == node_ref:
+                    sd["shader_wave_source"] = None
                 # Clean up runtime state
                 st.audio_node_buffers.pop(aid, None)
                 st.audio_node_values.pop(aid, None)
@@ -542,12 +554,20 @@ async def websocket_endpoint(ws: WebSocket):
                 sd = config["scene_data"][config["scene"]]
                 aid = int(data["id"])
                 target = data["target"]
-                for n in sd.get("audio_nodes", []):
-                    if n["id"] == aid:
-                        outputs = n.setdefault("outputs", [])
-                        if not any(o["target"] == target for o in outputs):
-                            outputs.append({"target": target, "condition": {}})
-                        break
+                if target == "shader:fft":
+                    sd["shader_fft_source"] = f"node:{aid}"
+                elif target == "shader:wave":
+                    sd["shader_wave_source"] = f"node:{aid}"
+                else:
+                    for n in sd.get("audio_nodes", []):
+                        if n["id"] == aid:
+                            outputs = n.setdefault("outputs", [])
+                            if not any(o["target"] == target for o in outputs):
+                                entry = {"target": target, "condition": {}}
+                                if n.get("type") in ("fft", "bandfilter"):
+                                    entry["band"] = int(data.get("band", 0))
+                                outputs.append(entry)
+                            break
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "audio_remove_output":
                 sd = config["scene_data"][config["scene"]]
@@ -564,13 +584,26 @@ async def websocket_endpoint(ws: WebSocket):
                 target = data["target"]
                 cond = {"mode": data.get("mode", "always"), "prob": float(data.get("prob", 0.5)),
                         "every_pos": int(data.get("every_pos", 1)), "every_total": int(data.get("every_total", 4))}
+                band = data.get("band")
                 for n in sd.get("audio_nodes", []):
                     if n["id"] == aid:
                         for o in n.get("outputs", []):
                             if o["target"] == target:
                                 o["condition"] = cond
+                                if band is not None and n.get("type") == "fft":
+                                    o["band"] = int(band)
                                 break
                         break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            # ---- Shader source connections ----
+            elif cmd == "shader_set_source":
+                sd = config["scene_data"][config["scene"]]
+                which = data.get("which")  # "fft" or "wave"
+                source = data.get("source")  # string like "dev:0" or "node:1", or None to clear
+                if which == "fft":
+                    sd["shader_fft_source"] = source if source else None
+                elif which == "wave":
+                    sd["shader_wave_source"] = source if source else None
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             elif cmd == "set_input_alias":
                 key = data.get("key", "")
@@ -651,6 +684,8 @@ def _build_save_data(config, DISPLAY):
             "visible_outputs": sd.get("visible_outputs", []),
             "audio_nodes": sd.get("audio_nodes", []),
             "next_audio_id": sd.get("next_audio_id", 1),
+            "shader_fft_source": sd.get("shader_fft_source"),
+            "shader_wave_source": sd.get("shader_wave_source"),
         }
     return save_data
 
@@ -690,6 +725,8 @@ def _apply_config(config, saved, DISPLAY):
                 sd["visible_outputs"] = saved_sd.get("visible_outputs", [])
                 sd["audio_nodes"] = saved_sd.get("audio_nodes", [])
                 sd["next_audio_id"] = saved_sd.get("next_audio_id", 1)
+                sd["shader_fft_source"] = saved_sd.get("shader_fft_source")
+                sd["shader_wave_source"] = saved_sd.get("shader_wave_source")
 
     config["midi_inputs"] = saved.get("midi_inputs", [])
     config["midi_devices"] = saved.get("midi_devices", [])

@@ -189,6 +189,28 @@ void main(){
                 except KeyError: pass
             print(f"Quality: {scale:.0%} ({rw}x{rh} -> {w}x{h})")
 
+        # --- Audio textures (FFT, waveform, spectrogram) ---
+        FFT_SIZE = 64
+        WAVE_SIZE = 512
+        SPECT_ROWS = 64
+
+        audio_fft_tex = ctx.texture((FFT_SIZE, 1), 1, dtype='f1')
+        audio_fft_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        audio_wave_tex = ctx.texture((WAVE_SIZE, 1), 1, dtype='f1')
+        audio_wave_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        audio_spect_tex = ctx.texture((FFT_SIZE, SPECT_ROWS), 1, dtype='f1')
+        audio_spect_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+
+        spect_buffer = np.zeros((SPECT_ROWS, FFT_SIZE), dtype=np.uint8)
+
+        # Bind sampler uniforms for all programs
+        for pname, p in progs.items():
+            for uname, loc in [('u_fft', 1), ('u_wave', 2), ('u_spectrogram', 3)]:
+                try:
+                    p[uname].value = loc
+                except KeyError:
+                    pass
+
         def su(name, val):
             try:
                 prog[name].value = val
@@ -327,6 +349,69 @@ void main(){
                         str(k): round(v, 3) for k, v in st.audio_device_levels.items()
                     }})
 
+            # --- Update audio textures (explicit source from routing) ---
+            fft_bands = None
+            wave_buf = None
+            fft_src = sd.get("shader_fft_source")
+            if fft_src and isinstance(fft_src, str):
+                if fft_src.startswith("node:"):
+                    nid = int(fft_src[5:])
+                    av = st.audio_node_values.get(nid, {})
+                    fft_bands = av.get("bands")
+                elif fft_src.startswith("dev:"):
+                    dev_idx = int(fft_src[4:])
+                    raw = st.audio_buffers.get(dev_idx)
+                    if raw is not None and len(raw) > 0:
+                        windowed = raw * np.hanning(len(raw))
+                        fft_abs = np.abs(np.fft.rfft(windowed))
+                        n_bands = FFT_SIZE
+                        fft_len = len(fft_abs)
+                        if fft_len >= 2:
+                            indices = np.logspace(0, np.log10(fft_len), n_bands + 1, dtype=int)
+                            indices = np.clip(indices, 0, fft_len - 1)
+                            bands = []
+                            for i in range(n_bands):
+                                lo, hi = indices[i], max(indices[i] + 1, indices[i + 1])
+                                chunk = fft_abs[lo:hi]
+                                rms = float(np.sqrt(np.mean(chunk ** 2))) if len(chunk) > 0 else 0.0
+                                db = 20 * np.log10(max(rms, 1e-10))
+                                bands.append(max(0.0, min(1.0, (db + 60) / 60)))
+                            fft_bands = bands
+            wave_src = sd.get("shader_wave_source")
+            if wave_src and isinstance(wave_src, str):
+                if wave_src.startswith("dev:"):
+                    dev_idx = int(wave_src[4:])
+                    wave_buf = st.audio_buffers.get(dev_idx)
+                elif wave_src.startswith("node:"):
+                    nid = int(wave_src[5:])
+                    wave_buf = st.audio_buffers.get(nid)
+
+            # FFT texture
+            if fft_bands and len(fft_bands) > 0:
+                src = np.array(fft_bands, dtype=np.float32)
+                x_new = np.linspace(0, len(src) - 1, FFT_SIZE)
+                x_old = np.arange(len(src))
+                resampled = np.interp(x_new, x_old, src)
+                fft_data = np.clip(resampled * 255, 0, 255).astype(np.uint8)
+                audio_fft_tex.write(fft_data.tobytes())
+
+            # Waveform texture
+            if wave_buf is not None and len(wave_buf) > 0:
+                indices = np.linspace(0, len(wave_buf) - 1, WAVE_SIZE).astype(int)
+                samples = wave_buf[indices]
+                wave_data = np.clip((samples * 0.5 + 0.5) * 255, 0, 255).astype(np.uint8)
+                audio_wave_tex.write(wave_data.tobytes())
+
+            # Spectrogram texture (scroll + new row)
+            if fft_bands and len(fft_bands) > 0:
+                spect_buffer[:-1] = spect_buffer[1:]
+                src = np.array(fft_bands, dtype=np.float32)
+                x_new = np.linspace(0, len(src) - 1, FFT_SIZE)
+                x_old = np.arange(len(src))
+                resampled = np.interp(x_new, x_old, src)
+                spect_buffer[-1] = np.clip(resampled * 255, 0, 255).astype(np.uint8)
+                audio_spect_tex.write(spect_buffer.tobytes())
+
             # Global uniforms
             su('t', self.t)
             su('fogA', p["fog"]["value"])
@@ -352,6 +437,10 @@ void main(){
             # Desaturation (global param, fallback to scene default)
             desat_val = config.get("params", {}).get("desat", {}).get("value", get_scene(active_scene).get("desat", 1.0))
             su('u_desat', desat_val)
+
+            audio_fft_tex.use(location=1)
+            audio_wave_tex.use(location=2)
+            audio_spect_tex.use(location=3)
 
             fbo.use()
             ctx.viewport = (0, 0, rw, rh)

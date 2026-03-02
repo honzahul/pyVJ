@@ -5,6 +5,12 @@ uniform float pulse, flash, quake;
 uniform float tear, corrupt, displace;
 uniform float noi;
 uniform vec2 R;
+
+// Audio data textures (updated every frame by render engine)
+uniform sampler2D u_fft;          // 64x1 — FFT spectrum bands (0-1)
+uniform sampler2D u_wave;         // 512x1 — raw waveform samples (0=silence, 0.5=zero crossing, 1=max)
+uniform sampler2D u_spectrogram;  // 64x64 — FFT history (bottom=newest row)
+
 out vec4 fragColor;
 
 // Utility functions
@@ -26,3 +32,11 @@ float fbm(vec2 p){
 mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
 float sdBox(vec3 p,vec3 b){vec3 q=abs(p)-b;return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.);}
 float sdSph(vec3 p,float r){return length(p)-r;}
+
+// Audio helper functions
+float fftAt(float freq){return texture(u_fft,vec2(clamp(freq,0.,1.),0.5)).r;}
+float waveAt(float pos){return texture(u_wave,vec2(clamp(pos,0.,1.),0.5)).r*2.0-1.0;}
+float spectAt(vec2 ft){return texture(u_spectrogram,clamp(ft,0.,1.)).r;}
+float bass(){return fftAt(0.05);}
+float mid(){return fftAt(0.35);}
+float high(){return fftAt(0.75);}

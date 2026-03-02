@@ -74,6 +74,8 @@ try:
                         sd["visible_outputs"] = saved_sd.get("visible_outputs", [])
                         sd["audio_nodes"] = saved_sd.get("audio_nodes", [])
                         sd["next_audio_id"] = saved_sd.get("next_audio_id", 1)
+                        sd["shader_fft_source"] = saved_sd.get("shader_fft_source")
+                        sd["shader_wave_source"] = saved_sd.get("shader_wave_source")
 
                 config["midi_inputs"] = saved.get("midi_inputs", [])
                 config["midi_devices"] = saved.get("midi_devices", [])

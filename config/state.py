@@ -85,6 +85,8 @@ def _make_scene_data(sdef):
         "visible_outputs": [],
         "audio_nodes": [],
         "next_audio_id": 1,
+        "shader_fft_source": None,
+        "shader_wave_source": None,
     }
     for pname, pdef in sdef.get("params", {}).items():
         sd["params"][pname] = {
@@ -198,6 +200,8 @@ def get_client_config():
         "clock_settings": config.get("clock_settings", {}),
         "audio_nodes": sd.get("audio_nodes", []),
         "audio_devices": config.get("audio_devices", []),
+        "shader_fft_source": sd.get("shader_fft_source"),
+        "shader_wave_source": sd.get("shader_wave_source"),
         "audio_ports": _get_audio_ports(),
         "audio_levels": {str(k): v for k, v in audio_node_values.items()},
         "display": {
