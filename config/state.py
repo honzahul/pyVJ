@@ -44,6 +44,12 @@ lfo_states = {}  # lfo_id -> {phase, running, value, amp_mod, rate_mod, clock_ti
 # Threshold runtime state
 threshold_states = {}  # thr_id -> {value, above}
 
+# Attenuator runtime state
+attenuator_states = {}  # att_id -> {value, scale_mod}
+
+# Offset runtime state
+offset_states = {}  # off_id -> {value, offset_mod}
+
 # Audio runtime state
 audio_buffers = {}       # device_index -> numpy array (latest buffer from device)
 audio_node_buffers = {}  # node_id -> numpy array or dict of arrays (processed audio output)
@@ -81,6 +87,10 @@ def _make_scene_data(sdef):
         "next_lfo_id": 1,
         "threshold_nodes": [],
         "next_threshold_id": 1,
+        "attenuator_nodes": [],
+        "next_attenuator_id": 1,
+        "offset_nodes": [],
+        "next_offset_id": 1,
         "diagram_positions": {},
         "visible_outputs": [],
         "audio_nodes": [],
@@ -192,6 +202,8 @@ def get_client_config():
         "envelope_nodes": sd.get("envelope_nodes", []),
         "lfo_nodes": sd.get("lfo_nodes", []),
         "threshold_nodes": sd.get("threshold_nodes", []),
+        "attenuator_nodes": sd.get("attenuator_nodes", []),
+        "offset_nodes": sd.get("offset_nodes", []),
         "midi_ports": mido.get_input_names(),
         "midi_devices": config.get("midi_devices", []),
         "diagram_positions": sd.get("diagram_positions", {}),
@@ -301,6 +313,14 @@ def write_to_target(target, value):
         tparts = otarget.split(":")
         if len(tparts) >= 2:
             _write_threshold_port(int(tparts[0]), tparts[1], value)
+    elif otype == "att":
+        aparts = otarget.split(":")
+        if len(aparts) >= 2:
+            _write_attenuator_port(int(aparts[0]), aparts[1], value)
+    elif otype == "off":
+        oparts = otarget.split(":")
+        if len(oparts) >= 2:
+            _write_offset_port(int(oparts[0]), oparts[1], value)
 
 
 def fire_logic_input(node_id, slot, visited):
@@ -417,6 +437,14 @@ def _fire_logic_outputs(ln, visited):
             tparts = lo_target.split(":")
             if len(tparts) >= 2:
                 _write_threshold_port(int(tparts[0]), tparts[1], 1.0)
+        elif lo_type == "att":
+            aparts = lo_target.split(":")
+            if len(aparts) >= 2:
+                _write_attenuator_port(int(aparts[0]), aparts[1], 1.0)
+        elif lo_type == "off":
+            oparts = lo_target.split(":")
+            if len(oparts) >= 2:
+                _write_offset_port(int(oparts[0]), oparts[1], 1.0)
 
 
 def _gate_logic_outputs(ln, gate_on):
@@ -489,6 +517,14 @@ def _gate_logic_outputs(ln, gate_on):
             tparts = otarget.split(":")
             if len(tparts) >= 2:
                 _write_threshold_port(int(tparts[0]), tparts[1], 1.0 if gate_on else 0.0)
+        elif otype == "att":
+            aparts = otarget.split(":")
+            if len(aparts) >= 2:
+                _write_attenuator_port(int(aparts[0]), aparts[1], 1.0 if gate_on else 0.0)
+        elif otype == "off":
+            oparts = otarget.split(":")
+            if len(oparts) >= 2:
+                _write_offset_port(int(oparts[0]), oparts[1], 1.0 if gate_on else 0.0)
 
 
 # ---- Envelope processing ----
@@ -628,6 +664,14 @@ def _write_env_output(target, value):
         tparts = otarget.split(":")
         if len(tparts) >= 2:
             _write_threshold_port(int(tparts[0]), tparts[1], value)
+    elif otype == "att":
+        aparts = otarget.split(":")
+        if len(aparts) >= 2:
+            _write_attenuator_port(int(aparts[0]), aparts[1], value)
+    elif otype == "off":
+        oparts = otarget.split(":")
+        if len(oparts) >= 2:
+            _write_offset_port(int(oparts[0]), oparts[1], value)
 
 
 # ---- LFO processing ----
@@ -759,6 +803,14 @@ def _write_lfo_output(target, value):
         tparts = otarget.split(":")
         if len(tparts) >= 2:
             _write_threshold_port(int(tparts[0]), tparts[1], value)
+    elif otype == "att":
+        aparts = otarget.split(":")
+        if len(aparts) >= 2:
+            _write_attenuator_port(int(aparts[0]), aparts[1], value)
+    elif otype == "off":
+        oparts = otarget.split(":")
+        if len(oparts) >= 2:
+            _write_offset_port(int(oparts[0]), oparts[1], value)
 
 
 def decay_flashes(dt):
@@ -870,6 +922,129 @@ def _fire_threshold_outputs(node, gate_on):
             tparts = otarget.split(":")
             if len(tparts) >= 2:
                 _write_threshold_port(int(tparts[0]), tparts[1], 1.0 if gate_on else 0.0)
+        elif otype == "att":
+            aparts = otarget.split(":")
+            if len(aparts) >= 2:
+                _write_attenuator_port(int(aparts[0]), aparts[1], 1.0 if gate_on else 0.0)
+        elif otype == "off":
+            oparts = otarget.split(":")
+            if len(oparts) >= 2:
+                _write_offset_port(int(oparts[0]), oparts[1], 1.0 if gate_on else 0.0)
+
+
+# ---- Attenuator processing ----
+
+def _get_attenuator_state(att_id):
+    if att_id not in attenuator_states:
+        attenuator_states[att_id] = {"value": 0.0, "scale_mod": 1.0}
+    return attenuator_states[att_id]
+
+
+def _write_attenuator_port(att_id, port, value):
+    st = _get_attenuator_state(att_id)
+    if port == "in":
+        st["value"] = value
+    elif port == "scale":
+        st["scale_mod"] = value
+
+
+def process_attenuators():
+    """Per-frame attenuator processing. output = input * scale."""
+    sd = get_active_scene_data()
+    for att_node in sd.get("attenuator_nodes", []):
+        att_id = att_node["id"]
+        st = _get_attenuator_state(att_id)
+        config_scale = att_node.get("scale", 1.0)
+        out_value = max(0.0, min(1.0, st["value"] * config_scale * st["scale_mod"]))
+
+        for out_entry in att_node.get("outputs", []):
+            target = out_entry.get("target")
+            if not target:
+                continue
+            oc = out_entry.get("condition", {})
+            oc_mode = oc.get("mode", "always")
+            should_out = True
+            if oc_mode == "prob":
+                should_out = random.random() < oc.get("prob", 1.0)
+            if not should_out:
+                continue
+            _write_node_output(target, out_value)
+
+
+# ---- Offset processing ----
+
+def _get_offset_state(off_id):
+    if off_id not in offset_states:
+        offset_states[off_id] = {"value": 0.0, "offset_mod": 0.0}
+    return offset_states[off_id]
+
+
+def _write_offset_port(off_id, port, value):
+    st = _get_offset_state(off_id)
+    if port == "in":
+        st["value"] = value
+    elif port == "ofs":
+        st["offset_mod"] = value * 2.0 - 1.0  # map 0-1 to -1..+1
+
+
+def process_offsets():
+    """Per-frame offset processing. output = clamp(input + offset, 0, 1)."""
+    sd = get_active_scene_data()
+    for off_node in sd.get("offset_nodes", []):
+        off_id = off_node["id"]
+        st = _get_offset_state(off_id)
+        config_offset = off_node.get("offset", 0.0)
+        total_offset = config_offset + st["offset_mod"]
+        out_value = max(0.0, min(1.0, st["value"] + total_offset))
+
+        for out_entry in off_node.get("outputs", []):
+            target = out_entry.get("target")
+            if not target:
+                continue
+            oc = out_entry.get("condition", {})
+            oc_mode = oc.get("mode", "always")
+            should_out = True
+            if oc_mode == "prob":
+                should_out = random.random() < oc.get("prob", 1.0)
+            if not should_out:
+                continue
+            _write_node_output(target, out_value)
+
+
+def _write_node_output(target, value):
+    """Shared output writer for attenuator/offset nodes (same as env/lfo output)."""
+    parts = target.split(":", 1)
+    if len(parts) < 2:
+        return
+    otype, otarget = parts
+    if otype == "trigger":
+        t = find_trigger(otarget)
+        if t is not None:
+            t["value"] = value
+    elif otype == "param":
+        p = find_param(otarget)
+        if p is not None:
+            p["value"] = p["min"] + value * (p["max"] - p["min"])
+    elif otype == "env":
+        eparts = otarget.split(":")
+        if len(eparts) >= 2:
+            _write_env_port(int(eparts[0]), eparts[1], value)
+    elif otype == "lfo":
+        lparts = otarget.split(":")
+        if len(lparts) >= 2:
+            _write_lfo_port(int(lparts[0]), lparts[1], value)
+    elif otype == "thr":
+        tparts = otarget.split(":")
+        if len(tparts) >= 2:
+            _write_threshold_port(int(tparts[0]), tparts[1], value)
+    elif otype == "att":
+        aparts = otarget.split(":")
+        if len(aparts) >= 2:
+            _write_attenuator_port(int(aparts[0]), aparts[1], value)
+    elif otype == "off":
+        oparts = otarget.split(":")
+        if len(oparts) >= 2:
+            _write_offset_port(int(oparts[0]), oparts[1], value)
 
 
 def migrate_config(saved):
@@ -938,6 +1113,15 @@ def migrate_config(saved):
     # Migrate old flat config (no scene_data) to per-scene format
     if "scene_data" not in saved:
         _migrate_to_scene_data(saved)
+
+    # Rename head -> blob
+    if saved.get("scene") == "head":
+        saved["scene"] = "blob"
+    sd = saved.get("scene_data", {})
+    if "head" in sd and "blob" not in sd:
+        sd["blob"] = sd.pop("head")
+    elif "head" in sd:
+        del sd["head"]
 
     return saved
 

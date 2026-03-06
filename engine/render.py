@@ -255,7 +255,7 @@ void main(){
 
             spd = p["speed"]["value"]
             slow_val = config["triggers"]["slow"]["value"]
-            normal_speed = 0.1 + spd * 1.2
+            normal_speed = 0.1 + spd * 3.9
             speed_mul = normal_speed * (1.0 - slow_val) + 0.15 * slow_val
             self.t += dt * speed_mul
 
@@ -265,6 +265,9 @@ void main(){
             st.process_envelopes(dt)
             # Process thresholds (after LFOs and envelopes)
             st.process_thresholds()
+            # Process attenuators and offsets (after all modulation sources)
+            st.process_attenuators()
+            st.process_offsets()
             # Decay wire flash states
             st.decay_flashes(dt)
             # Gate-level enforcement for direct gate->trigger routes
@@ -355,7 +358,8 @@ void main(){
             fft_src = sd.get("shader_fft_source")
             if fft_src and isinstance(fft_src, str):
                 if fft_src.startswith("node:"):
-                    nid = int(fft_src[5:])
+                    # Parse node:ID or node:ID:band:X
+                    nid = int(fft_src.split(":")[1])
                     av = st.audio_node_values.get(nid, {})
                     fft_bands = av.get("bands")
                 elif fft_src.startswith("dev:"):
@@ -383,7 +387,7 @@ void main(){
                     dev_idx = int(wave_src[4:])
                     wave_buf = st.audio_buffers.get(dev_idx)
                 elif wave_src.startswith("node:"):
-                    nid = int(wave_src[5:])
+                    nid = int(wave_src.split(":")[1])
                     wave_buf = st.audio_buffers.get(nid)
 
             # FFT texture

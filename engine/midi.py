@@ -234,6 +234,18 @@ class MidiEngine:
                                 if len(lparts) >= 2 and lparts[1] == "trig":
                                     lfo_st = st._get_lfo_state(int(lparts[0]))
                                     lfo_st["running"] = False
+                            elif otype == "thr":
+                                tparts = otarget.split(":")
+                                if len(tparts) >= 2:
+                                    st._write_threshold_port(int(tparts[0]), tparts[1], 0.0)
+                            elif otype == "att":
+                                aparts = otarget.split(":")
+                                if len(aparts) >= 2:
+                                    st._write_attenuator_port(int(aparts[0]), aparts[1], 0.0)
+                            elif otype == "off":
+                                oparts = otarget.split(":")
+                                if len(oparts) >= 2:
+                                    st._write_offset_port(int(oparts[0]), oparts[1], 0.0)
                             continue
                         if is_note_off:
                             continue
@@ -270,6 +282,9 @@ class MidiEngine:
                             elif otype == "param":
                                 p = st.find_param(otarget)
                                 if p is not None:
+                                    if rmode == "trigger":
+                                        cur = (p["value"] - p["min"]) / max(1e-9, p["max"] - p["min"])
+                                        mapped = 0.0 if cur > 0.5 else mapped
                                     p["value"] = p["min"] + mapped * (p["max"] - p["min"])
                                     st.broadcast_sync({"type": "param", "name": otarget, "value": p["value"]})
                             elif otype == "logic":
@@ -289,6 +304,10 @@ class MidiEngine:
                                         else:
                                             st.fire_envelope_trigger(eid)
                                     elif eport in ("amp", "atk", "rel"):
+                                        if rmode == "trigger":
+                                            est = st._get_env_state(eid)
+                                            mod_key = {"amp": "amp_mod", "atk": "atk_mod", "rel": "rel_mod"}[eport]
+                                            mapped = 0.0 if est[mod_key] > 0.5 else mapped
                                         st._write_env_port(eid, eport, mapped)
                             elif otype == "lfo":
                                 lparts = otarget.split(":")
@@ -301,7 +320,37 @@ class MidiEngine:
                                         else:
                                             st._start_lfo(lid)
                                     elif lport in ("amp", "rate"):
+                                        if rmode == "trigger":
+                                            lst = st._get_lfo_state(lid)
+                                            mod_key = {"amp": "amp_mod", "rate": "rate_mod"}[lport]
+                                            mapped = 0.0 if lst[mod_key] > 0.5 else mapped
                                         st._write_lfo_port(lid, lport, mapped)
+                            elif otype == "thr":
+                                tparts = otarget.split(":")
+                                if len(tparts) >= 2:
+                                    tid, tport = int(tparts[0]), tparts[1]
+                                    if tport == "val" and rmode == "trigger":
+                                        tst = st._get_threshold_state(tid)
+                                        mapped = 0.0 if tst["value"] > 0.5 else mapped
+                                    st._write_threshold_port(tid, tport, mapped)
+                            elif otype == "att":
+                                aparts = otarget.split(":")
+                                if len(aparts) >= 2:
+                                    aid, aport = int(aparts[0]), aparts[1]
+                                    if rmode == "trigger":
+                                        ast = st._get_attenuator_state(aid)
+                                        cur = ast["value"] if aport == "in" else ast["scale_mod"]
+                                        mapped = 0.0 if cur > 0.5 else mapped
+                                    st._write_attenuator_port(aid, aport, mapped)
+                            elif otype == "off":
+                                oparts = otarget.split(":")
+                                if len(oparts) >= 2:
+                                    oid, oport = int(oparts[0]), oparts[1]
+                                    if rmode == "trigger":
+                                        ost = st._get_offset_state(oid)
+                                        cur = ost["value"] if oport == "in" else ost["offset_mod"]
+                                        mapped = 0.0 if cur > 0.5 else mapped
+                                    st._write_offset_port(oid, oport, mapped)
 
                     for ak in activity_keys:
                         st.broadcast_sync({"type": "midi_activity", "key": ak, "value": midi_value})

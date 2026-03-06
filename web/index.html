@@ -169,6 +169,44 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 .thr-out-port:hover{color:#ccaa00}
 .thr-out-port.connected{color:#4f4}
 .thr-out-port.add-out{color:#444;font-size:18px;padding:6px 10px;min-width:28px;min-height:28px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+/* Attenuator blocks */
+.att-block{border:1px solid #4a3a1a;border-radius:5px;background:#0e0e18;padding:0;cursor:grab;display:flex;flex-direction:row;align-items:stretch;min-width:70px;transition:border-color .15s,color .15s,box-shadow .15s;position:absolute;z-index:1;user-select:none}
+.att-block.dragging{cursor:grabbing;z-index:10;opacity:.85}
+.att-block:hover{border-color:#cc8844}
+.att-block.selected{border-color:#ee9944;box-shadow:0 0 8px rgba(204,136,68,.2)}
+.att-block .del{position:absolute;top:-5px;right:-5px;width:14px;height:14px;background:#f44;color:#fff;border-radius:50%;font-size:9px;line-height:14px;text-align:center;cursor:pointer;display:none;z-index:2}
+.att-block:hover .del{display:block}
+.att-ports{display:flex;flex-direction:column;justify-content:center;gap:2px;padding:3px 0 3px 4px}
+.att-port{font-size:9px;color:#666;padding:2px 3px;border-radius:2px;cursor:pointer;transition:all .1s}
+.att-port:hover{color:#cc8844}
+.att-port.connected{color:#4f4}
+.att-body{padding:4px 8px;font-size:11px;color:#aaa;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+.att-type{font-weight:bold;color:#cc8844;font-size:11px}
+.att-info{font-size:8px;color:#555}
+.att-outs{display:flex;flex-direction:column;justify-content:center;gap:1px;padding:3px 4px 3px 0;align-items:flex-end}
+.att-out-port{font-size:9px;color:#666;cursor:pointer;padding:1px 0;white-space:nowrap}
+.att-out-port:hover{color:#cc8844}
+.att-out-port.connected{color:#4f4}
+.att-out-port.add-out{color:#444;font-size:18px;padding:6px 10px;min-width:28px;min-height:28px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+/* Offset blocks */
+.off-block{border:1px solid #1a3a4a;border-radius:5px;background:#0e0e18;padding:0;cursor:grab;display:flex;flex-direction:row;align-items:stretch;min-width:70px;transition:border-color .15s,color .15s,box-shadow .15s;position:absolute;z-index:1;user-select:none}
+.off-block.dragging{cursor:grabbing;z-index:10;opacity:.85}
+.off-block:hover{border-color:#44aacc}
+.off-block.selected{border-color:#44ccee;box-shadow:0 0 8px rgba(68,170,204,.2)}
+.off-block .del{position:absolute;top:-5px;right:-5px;width:14px;height:14px;background:#f44;color:#fff;border-radius:50%;font-size:9px;line-height:14px;text-align:center;cursor:pointer;display:none;z-index:2}
+.off-block:hover .del{display:block}
+.off-ports{display:flex;flex-direction:column;justify-content:center;gap:2px;padding:3px 0 3px 4px}
+.off-port{font-size:9px;color:#666;padding:2px 3px;border-radius:2px;cursor:pointer;transition:all .1s}
+.off-port:hover{color:#44aacc}
+.off-port.connected{color:#4f4}
+.off-body{padding:4px 8px;font-size:11px;color:#aaa;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+.off-type{font-weight:bold;color:#44aacc;font-size:11px}
+.off-info{font-size:8px;color:#555}
+.off-outs{display:flex;flex-direction:column;justify-content:center;gap:1px;padding:3px 4px 3px 0;align-items:flex-end}
+.off-out-port{font-size:9px;color:#666;cursor:pointer;padding:1px 0;white-space:nowrap}
+.off-out-port:hover{color:#44aacc}
+.off-out-port.connected{color:#4f4}
+.off-out-port.add-out{color:#444;font-size:18px;padding:6px 10px;min-width:28px;min-height:28px;cursor:pointer;display:flex;align-items:center;justify-content:center}
 /* Audio blocks */
 .audio-block{border:1px solid #1a5a2a;border-radius:5px;background:#0e0e18;padding:0;cursor:grab;display:flex;flex-direction:row;align-items:stretch;min-width:80px;transition:border-color .15s,color .15s,box-shadow .15s;position:absolute;z-index:1;user-select:none}
 .audio-block.dragging{cursor:grabbing;z-index:10;opacity:.85}
@@ -254,6 +292,8 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
         <div class="learn-input-btn" id="add-env-btn" style="font-size:10px;padding:5px 10px;border-color:#2a5a3a;color:#44cc88">+ Envelope</div>
         <div class="learn-input-btn" id="add-lfo-btn" style="font-size:10px;padding:5px 10px;border-color:#3a2a5a;color:#8866ff">+ LFO</div>
         <div class="learn-input-btn" id="add-thr-btn" style="font-size:10px;padding:5px 10px;border-color:#5a4a1a;color:#ccaa00">+ Thr</div>
+        <div class="learn-input-btn" id="add-att-btn" style="font-size:10px;padding:5px 10px;border-color:#4a3a1a;color:#cc8844">+ Atten</div>
+        <div class="learn-input-btn" id="add-off-btn" style="font-size:10px;padding:5px 10px;border-color:#1a3a4a;color:#44aacc">+ Offset</div>
         <div class="learn-input-btn" id="add-aenv-btn" style="font-size:10px;padding:5px 10px;border-color:#1a5a2a;color:#4CAF50">+ A.Env</div>
         <div class="learn-input-btn" id="add-abandf-btn" style="font-size:10px;padding:5px 10px;border-color:#1a5a2a;color:#4CAF50">+ Band</div>
         <div class="learn-input-btn" id="add-afft-btn" style="font-size:10px;padding:5px 10px;border-color:#1a5a2a;color:#4CAF50">+ FFT</div>
@@ -622,89 +662,80 @@ function autoLayout(){
   if(vw<100)return; // tab not visible yet
   const vx=Math.max(0,-dPanX/dZoom);
   const vy=Math.max(0,-dPanY/dZoom);
-  const inputs=cfg.midi_inputs||[];
-  const outputs=getAllOutputs();
-  const logicNodes=cfg.logic_nodes||[];
-  const envNodes=cfg.envelope_nodes||[];
-  const lfoNodes=cfg.lfo_nodes||[];
 
-  // Inputs on left of viewport
-  inputs.forEach(inp=>{
+  // Place any block without a saved position into the center of the visible viewport
+  // Finds nearest free spot spiraling out from center
+  let placed=false;
+  function placeCenter(k,w,h){
+    if(getPos(k))return;
+    placed=true;
+    const midX=Math.floor(vx+vw/2-w/2);
+    const midY=Math.floor(vy+vh/2-h/2);
+    const pad=10;
+    const stepX=w+pad, stepY=h+pad;
+    // Spiral out from center to find free spot
+    for(let ring=0;ring<12;ring++){
+      for(let dy=-ring;dy<=ring;dy++){
+        for(let dx=-ring;dx<=ring;dx++){
+          if(Math.abs(dx)!==ring&&Math.abs(dy)!==ring)continue; // only ring border
+          const px=Math.max(0,Math.min(midX+dx*stepX,CANVAS_W-w));
+          const py=Math.max(0,Math.min(midY+dy*stepY,CANVAS_H-h));
+          let collision=false;
+          for(const [ek,ep] of Object.entries(diagramPositions)){
+            if(ek===k)continue;
+            const bw=120,bh=BLOCK_H;
+            if(px<ep.x+bw+pad&&px+w+pad>ep.x&&py<ep.y+bh+pad&&py+h+pad>ep.y){collision=true;break}
+          }
+          if(!collision){setPos(k,px,py);return}
+        }
+      }
+    }
+    // Fallback — just stack below
+    const fy=findFreeY(midX,midY,w,h,k);
+    setPos(k,Math.max(0,Math.min(midX,CANVAS_W-w)),Math.min(fy,CANVAS_H-h));
+  }
+
+  // Inputs — left edge of viewport
+  (cfg.midi_inputs||[]).forEach(inp=>{
     const k=posKey('input',inp);
     if(!getPos(k)){
+      placed=true;
       const cx=Math.min(vx+COL_PAD,CANVAS_W-150);
       const cy=findFreeY(cx,vy+COL_PAD,140,BLOCK_H,k);
       setPos(k,cx,Math.min(cy,CANVAS_H-BLOCK_H));
     }
   });
-  // Outputs on right of viewport (only visible/connected)
+  // Outputs — right edge of viewport
   const connKeysAL=getConnectedOutputKeys();
-  const visOutsAL=outputs.filter(out=>visibleOutputs.has(out.key)||connKeysAL.has(out.key));
-  visOutsAL.forEach(out=>{
+  const outputs=getAllOutputs();
+  outputs.filter(out=>visibleOutputs.has(out.key)||connKeysAL.has(out.key)).forEach(out=>{
     const k=posKey('output',out.key);
     if(!getPos(k)){
+      placed=true;
       const cx=Math.min(vx+vw-140,CANVAS_W-140);
       const cy=findFreeY(cx,vy+COL_PAD,130,BLOCK_H,k);
       setPos(k,cx,Math.min(cy,CANVAS_H-BLOCK_H));
     }
   });
-  // Logic in middle of viewport
-  logicNodes.forEach(ln=>{
-    const k=posKey('logic',ln.id);
-    if(!getPos(k)){
-      const cx=Math.min(vx+Math.floor(vw/2)-40,CANVAS_W-100);
-      const cy=findFreeY(cx,vy+COL_PAD,100,BLOCK_H+8,k);
-      setPos(k,cx,Math.min(cy,CANVAS_H-BLOCK_H));
-    }
-  });
-  // Envelopes at 60% width
-  envNodes.forEach(en=>{
-    const k=posKey('env',en.id);
-    if(!getPos(k)){
-      const cx=Math.min(vx+Math.floor(vw*0.6)-40,CANVAS_W-100);
-      const cy=findFreeY(cx,vy+COL_PAD,100,BLOCK_H+8,k);
-      setPos(k,cx,Math.min(cy,CANVAS_H-BLOCK_H));
-    }
-  });
-  // LFOs at 35% width
-  lfoNodes.forEach(ln=>{
-    const k=posKey('lfo',ln.id);
-    if(!getPos(k)){
-      const cx=Math.min(vx+Math.floor(vw*0.35)-40,CANVAS_W-100);
-      const cy=findFreeY(cx,vy+COL_PAD,100,BLOCK_H+8,k);
-      setPos(k,cx,Math.min(cy,CANVAS_H-BLOCK_H));
-    }
-  });
-  // Thresholds at 45% width
-  const thrNodes=cfg.threshold_nodes||[];
-  thrNodes.forEach(tn=>{
-    const k=posKey('thr',tn.id);
-    if(!getPos(k)){
-      const cx=Math.min(vx+Math.floor(vw*0.45)-40,CANVAS_W-100);
-      const cy=findFreeY(cx,vy+COL_PAD,100,BLOCK_H+8,k);
-      setPos(k,cx,Math.min(cy,CANVAS_H-BLOCK_H));
-    }
-  });
-  // Audio devices at 10% width (below inputs)
-  const audioDevices=cfg.audio_devices||[];
-  audioDevices.forEach(ad=>{
+  // Audio devices — left edge (below inputs)
+  (cfg.audio_devices||[]).forEach(ad=>{
     const k=posKey('adev',ad.index);
     if(!getPos(k)){
+      placed=true;
       const cx=Math.min(vx+COL_PAD,CANVAS_W-150);
       const cy=findFreeY(cx,vy+COL_PAD,140,BLOCK_H,k);
       setPos(k,cx,Math.min(cy,CANVAS_H-BLOCK_H));
     }
   });
-  // Audio nodes at 30% width
-  const audioNodes=cfg.audio_nodes||[];
-  audioNodes.forEach(an=>{
-    const k=posKey('audio',an.id);
-    if(!getPos(k)){
-      const cx=Math.min(vx+Math.floor(vw*0.3)-40,CANVAS_W-100);
-      const cy=findFreeY(cx,vy+COL_PAD,100,BLOCK_H+8,k);
-      setPos(k,cx,Math.min(cy,CANVAS_H-BLOCK_H));
-    }
-  });
+  // All processing modules — center of viewport
+  (cfg.logic_nodes||[]).forEach(n=>placeCenter(posKey('logic',n.id),100,BLOCK_H+8));
+  (cfg.envelope_nodes||[]).forEach(n=>placeCenter(posKey('env',n.id),100,BLOCK_H+8));
+  (cfg.lfo_nodes||[]).forEach(n=>placeCenter(posKey('lfo',n.id),100,BLOCK_H+8));
+  (cfg.threshold_nodes||[]).forEach(n=>placeCenter(posKey('thr',n.id),100,BLOCK_H+8));
+  (cfg.attenuator_nodes||[]).forEach(n=>placeCenter(posKey('att',n.id),100,BLOCK_H+8));
+  (cfg.offset_nodes||[]).forEach(n=>placeCenter(posKey('off',n.id),100,BLOCK_H+8));
+  (cfg.audio_nodes||[]).forEach(n=>placeCenter(posKey('audio',n.id),100,BLOCK_H+8));
+  if(placed)savePositions();
 }
 
 function buildDiagram(){
@@ -715,6 +746,8 @@ function buildDiagram(){
   const envNodes=cfg.envelope_nodes||[];
   const lfoNodes=cfg.lfo_nodes||[];
   const thrNodes=cfg.threshold_nodes||[];
+  const attNodes=cfg.attenuator_nodes||[];
+  const offNodes=cfg.offset_nodes||[];
   const audioNodes=cfg.audio_nodes||[];
   const audioDevices=cfg.audio_devices||[];
   const diagram=document.getElementById('diagram');
@@ -722,7 +755,7 @@ function buildDiagram(){
   if(!diagram||!inner)return;
 
   // Keep only SVG, remove old blocks
-  inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.audio-block,.audio-dev-block').forEach(el=>el.remove());
+  inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.att-block,.off-block,.audio-block,.audio-dev-block').forEach(el=>el.remove());
   applyDiagramTransform();
 
   autoLayout();
@@ -789,6 +822,8 @@ function buildDiagram(){
     for(const n of envNodes)for(const o of(n.outputs||[]))if(o.target===targetKey)return true;
     for(const n of lfoNodes)for(const o of(n.outputs||[]))if(o.target===targetKey)return true;
     for(const n of thrNodes)for(const o of(n.outputs||[]))if(o.target===targetKey)return true;
+    for(const n of attNodes)for(const o of(n.outputs||[]))if(o.target===targetKey)return true;
+    for(const n of offNodes)for(const o of(n.outputs||[]))if(o.target===targetKey)return true;
     for(const n of audioNodes)for(const o of(n.outputs||[]))if(o.target===targetKey)return true;
     return false;
   }
@@ -878,6 +913,60 @@ function buildDiagram(){
     inner.appendChild(el);
   }
 
+  // Create attenuator blocks
+  for(const an of attNodes){
+    const k=posKey('att',an.id);
+    const p=getPos(k)||{x:0,y:0};
+    const inConn=hasIncoming('att:'+an.id+':in');
+    const scaleConn=hasIncoming('att:'+an.id+':scale');
+    const outs=an.outputs||[];
+    const el=document.createElement('div');
+    el.className='att-block';
+    el.dataset.attId=an.id;
+    let outsHtml='<div class="att-outs">';
+    for(let oi=0;oi<outs.length;oi++){
+      outsHtml+='<div class="att-out-port connected" data-att-out="'+an.id+'" data-att-out-idx="'+oi+'">'+getOutputLabel(outs[oi].target)+'</div>';
+    }
+    outsHtml+='<div class="att-out-port add-out" data-att-out="'+an.id+'" data-att-out-idx="-1">+</div></div>';
+    el.innerHTML='<div class="att-ports">'
+      +'<div class="att-port'+(inConn?' connected':'')+'" data-att-in="'+an.id+':in">in</div>'
+      +'<div class="att-port'+(scaleConn?' connected':'')+'" data-att-in="'+an.id+':scale">scl</div>'
+      +'</div>'
+      +'<div class="att-body"><span class="att-type">ATT</span><span class="att-info">'+Math.round((an.scale||1)*100)+'%</span></div>'
+      +outsHtml
+      +'<span class="del" data-att-del="'+an.id+'">x</span>';
+    el.style.left=p.x+'px';el.style.top=p.y+'px';
+    inner.appendChild(el);
+  }
+
+  // Create offset blocks
+  for(const on of offNodes){
+    const k=posKey('off',on.id);
+    const p=getPos(k)||{x:0,y:0};
+    const inConn=hasIncoming('off:'+on.id+':in');
+    const ofsConn=hasIncoming('off:'+on.id+':ofs');
+    const outs=on.outputs||[];
+    const el=document.createElement('div');
+    el.className='off-block';
+    el.dataset.offId=on.id;
+    let outsHtml='<div class="off-outs">';
+    for(let oi=0;oi<outs.length;oi++){
+      outsHtml+='<div class="off-out-port connected" data-off-out="'+on.id+'" data-off-out-idx="'+oi+'">'+getOutputLabel(outs[oi].target)+'</div>';
+    }
+    outsHtml+='<div class="off-out-port add-out" data-off-out="'+on.id+'" data-off-out-idx="-1">+</div></div>';
+    const ofsVal=on.offset||0;
+    const ofsDisp=ofsVal>=0?'+'+Math.round(ofsVal*100)+'%':Math.round(ofsVal*100)+'%';
+    el.innerHTML='<div class="off-ports">'
+      +'<div class="off-port'+(inConn?' connected':'')+'" data-off-in="'+on.id+':in">in</div>'
+      +'<div class="off-port'+(ofsConn?' connected':'')+'" data-off-in="'+on.id+':ofs">ofs</div>'
+      +'</div>'
+      +'<div class="off-body"><span class="off-type">OFS</span><span class="off-info">'+ofsDisp+'</span></div>'
+      +outsHtml
+      +'<span class="del" data-off-del="'+on.id+'">x</span>';
+    el.style.left=p.x+'px';el.style.top=p.y+'px';
+    inner.appendChild(el);
+  }
+
   // Create audio device blocks (in diagram as source blocks)
   for(const ad of audioDevices){
     const k=posKey('adev',ad.index);
@@ -928,8 +1017,13 @@ function buildDiagram(){
     // Right ports (value outputs + band outputs)
     let outsHtml='<div class="audio-outs">';
     if(atype==='bandfilter'){
-      for(let i=0;i<(settings.bands||3);i++){
-        outsHtml+='<div class="audio-out-port" data-audio-band-out="'+an.id+'" data-audio-band-idx="'+i+'" style="color:#4CAF50" title="audio buffer"><span style="color:#4CAF50">\u25CF</span> b'+i+'</div>';
+      const freqs=settings.freqs||[];
+      const nb=settings.bands||3;
+      for(let i=0;i<nb;i++){
+        const lo=i===0?0:freqs[i-1]||0;
+        const hi=i<freqs.length?freqs[i]:'∞';
+        const fLabel=lo+(lo||hi?'–':'')+hi+'Hz';
+        outsHtml+='<div class="audio-out-port" data-audio-band-out="'+an.id+'" data-audio-band-idx="'+i+'" style="color:#4CAF50" title="audio buffer"><span style="color:#4CAF50">\u25CF</span> '+fLabel+'</div>';
       }
     }
     for(let oi=0;oi<outs.length;oi++){
@@ -957,6 +1051,10 @@ function buildDiagram(){
   for(const ln of lfoNodes)for(const o of(ln.outputs||[]))lfoOutputsSet.add(o.target);
   const thrOutputsSet=new Set();
   for(const tn of thrNodes)for(const o of(tn.outputs||[]))thrOutputsSet.add(o.target);
+  const attOutputsSet=new Set();
+  for(const an of attNodes)for(const o of(an.outputs||[]))attOutputsSet.add(o.target);
+  const offOutputsSet=new Set();
+  for(const on of offNodes)for(const o of(on.outputs||[]))offOutputsSet.add(o.target);
   const audioOutputsSet=new Set();
   for(const an of audioNodes)for(const o of(an.outputs||[]))audioOutputsSet.add(o.target);
   // Shader source connections count as "connected"
@@ -965,12 +1063,12 @@ function buildDiagram(){
   if(cfg.shader_wave_source!=null)shaderConnected.add('shader:wave');
   const shownOutputs=outputs.filter(out=>
     visibleOutputs.has(out.key)||routedOutputs.has(out.key)||shaderConnected.has(out.key)||
-    logicOutputs.has(out.key)||envOutputs.has(out.key)||lfoOutputsSet.has(out.key)||thrOutputsSet.has(out.key)||audioOutputsSet.has(out.key));
+    logicOutputs.has(out.key)||envOutputs.has(out.key)||lfoOutputsSet.has(out.key)||thrOutputsSet.has(out.key)||attOutputsSet.has(out.key)||offOutputsSet.has(out.key)||audioOutputsSet.has(out.key));
   for(const out of shownOutputs){
     const k=posKey('output',out.key);
     const p=getPos(k)||{x:0,y:0};
     const isShader=out.type==='shader';
-    const isConnected=shaderConnected.has(out.key)||routedOutputs.has(out.key)||logicOutputs.has(out.key)||envOutputs.has(out.key)||lfoOutputsSet.has(out.key)||thrOutputsSet.has(out.key)||audioOutputsSet.has(out.key);
+    const isConnected=shaderConnected.has(out.key)||routedOutputs.has(out.key)||logicOutputs.has(out.key)||envOutputs.has(out.key)||lfoOutputsSet.has(out.key)||thrOutputsSet.has(out.key)||attOutputsSet.has(out.key)||offOutputsSet.has(out.key)||audioOutputsSet.has(out.key);
     const el=document.createElement('div');
     el.className=isShader?'block shader-output'+(isConnected?' connected':''):('block output-block'+(isConnected?' has-route':'')+(out.scope==='scene'?' scene-specific':''));
     el.dataset.output=out.key;
@@ -985,7 +1083,7 @@ function buildDiagram(){
   // Preserve multi-selection across rebuilds
   if(selectedSet.size>0){
     const validKeys=new Set();
-    inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.audio-block,.audio-dev-block').forEach(el=>{
+    inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.att-block,.off-block,.audio-block,.audio-dev-block').forEach(el=>{
       const pk=blockPosKey(el);
       if(pk)validKeys.add(pk);
     });
@@ -1013,6 +1111,12 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
   document.querySelectorAll('[data-thr-del]').forEach(el=>{
     el.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();send({cmd:'thr_delete',id:parseInt(el.dataset.thrDel)})});
   });
+  document.querySelectorAll('[data-att-del]').forEach(el=>{
+    el.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();send({cmd:'att_delete',id:parseInt(el.dataset.attDel)})});
+  });
+  document.querySelectorAll('[data-off-del]').forEach(el=>{
+    el.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();send({cmd:'off_delete',id:parseInt(el.dataset.offDel)})});
+  });
   document.querySelectorAll('[data-audio-del]').forEach(el=>{
     el.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();send({cmd:'audio_delete',id:parseInt(el.dataset.audioDel)})});
   });
@@ -1038,7 +1142,7 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
       if(connectingFrom&&connectingFrom.type==='input'&&connectingFrom.key===el.dataset.input){
         connectingFrom=null;clearSelection();return;
       }
-      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in')){
+      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in')){
         send({cmd:'route_create',input:el.dataset.input,output:connectingFrom.key});
         connectingFrom=null;clearSelection();return;
       }
@@ -1079,6 +1183,14 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
         send({cmd:'thr_add_output',id:connectingFrom.tid,target:logicTarget});
         connectingFrom=null;clearSelection();return;
       }
+      if(connectingFrom&&connectingFrom.type==='att-out'){
+        send({cmd:'att_add_output',id:connectingFrom.aid,target:logicTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='off-out'){
+        send({cmd:'off_add_output',id:connectingFrom.oid,target:logicTarget});
+        connectingFrom=null;clearSelection();return;
+      }
       connectingFrom={type:'logic-in',key:logicTarget};
       clearSelection();el.style.color='#ffaa00';
     });
@@ -1110,7 +1222,7 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
       if(connectingFrom&&connectingFrom.type==='logic-out'&&connectingFrom.lid===lid){
         connectingFrom=null;clearSelection();return;
       }
-      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in')){
+      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in')){
         send({cmd:'logic_add_output',id:lid,target:connectingFrom.key});
         connectingFrom=null;clearSelection();return;
       }
@@ -1146,6 +1258,14 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
         send({cmd:'thr_add_output',id:connectingFrom.tid,target:el.dataset.output});
         connectingFrom=null;clearSelection();return;
       }
+      if(connectingFrom&&connectingFrom.type==='att-out'){
+        send({cmd:'att_add_output',id:connectingFrom.aid,target:el.dataset.output});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='off-out'){
+        send({cmd:'off_add_output',id:connectingFrom.oid,target:el.dataset.output});
+        connectingFrom=null;clearSelection();return;
+      }
       if(connectingFrom&&connectingFrom.type==='audio-out'){
         const outKey2=el.dataset.output;
         if(outKey2==='shader:fft'||outKey2==='shader:wave'){
@@ -1154,6 +1274,13 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
           send({cmd:'audio_add_output',id:connectingFrom.aid,target:outKey2});
         }
         connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='audio-band-out'){
+        const outKey2=el.dataset.output;
+        if(outKey2==='shader:fft'||outKey2==='shader:wave'){
+          send({cmd:'shader_set_source',which:outKey2==='shader:fft'?'fft':'wave',source:'node:'+connectingFrom.aid+':band:'+connectingFrom.bandIdx});
+          connectingFrom=null;clearSelection();return;
+        }
       }
       if(connectingFrom&&connectingFrom.type==='audio-dev'){
         const outKey2=el.dataset.output;
@@ -1201,6 +1328,14 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
         send({cmd:'thr_add_output',id:connectingFrom.tid,target:envTarget});
         connectingFrom=null;clearSelection();return;
       }
+      if(connectingFrom&&connectingFrom.type==='att-out'){
+        send({cmd:'att_add_output',id:connectingFrom.aid,target:envTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='off-out'){
+        send({cmd:'off_add_output',id:connectingFrom.oid,target:envTarget});
+        connectingFrom=null;clearSelection();return;
+      }
       connectingFrom={type:'env-in',key:envTarget};
       clearSelection();el.style.color='#ffaa00';
     });
@@ -1230,7 +1365,7 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
       if(connectingFrom&&connectingFrom.type==='env-out'&&connectingFrom.eid===eid){
         connectingFrom=null;clearSelection();return;
       }
-      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in')){
+      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in')){
         send({cmd:'env_add_output',id:eid,target:connectingFrom.key});
         connectingFrom=null;clearSelection();return;
       }
@@ -1264,6 +1399,14 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
         send({cmd:'thr_add_output',id:connectingFrom.tid,target:lfoTarget});
         connectingFrom=null;clearSelection();return;
       }
+      if(connectingFrom&&connectingFrom.type==='att-out'){
+        send({cmd:'att_add_output',id:connectingFrom.aid,target:lfoTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='off-out'){
+        send({cmd:'off_add_output',id:connectingFrom.oid,target:lfoTarget});
+        connectingFrom=null;clearSelection();return;
+      }
       connectingFrom={type:'lfo-in',key:lfoTarget};
       clearSelection();el.style.color='#ffaa00';
     });
@@ -1293,7 +1436,7 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
       if(connectingFrom&&connectingFrom.type==='lfo-out'&&connectingFrom.lid===lid){
         connectingFrom=null;clearSelection();return;
       }
-      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in')){
+      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in')){
         send({cmd:'lfo_add_output',id:lid,target:connectingFrom.key});
         connectingFrom=null;clearSelection();return;
       }
@@ -1327,6 +1470,14 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
         send({cmd:'thr_add_output',id:connectingFrom.tid,target:thrTarget});
         connectingFrom=null;clearSelection();return;
       }
+      if(connectingFrom&&connectingFrom.type==='att-out'){
+        send({cmd:'att_add_output',id:connectingFrom.aid,target:thrTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='off-out'){
+        send({cmd:'off_add_output',id:connectingFrom.oid,target:thrTarget});
+        connectingFrom=null;clearSelection();return;
+      }
       connectingFrom={type:'thr-in',key:thrTarget};
       clearSelection();el.style.color='#ffaa00';
     });
@@ -1356,12 +1507,154 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
       if(connectingFrom&&connectingFrom.type==='thr-out'&&connectingFrom.tid===tid){
         connectingFrom=null;clearSelection();return;
       }
-      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in')){
+      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in')){
         send({cmd:'thr_add_output',id:tid,target:connectingFrom.key});
         connectingFrom=null;clearSelection();return;
       }
       connectingFrom={type:'thr-out',tid:tid};
       clearSelection();el.style.color='#ffaa00';
+    });
+  });
+
+  // Click attenuator input port
+  document.querySelectorAll('[data-att-in]').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el.closest('.att-block')._wasDragged)return;
+      const attTarget='att:'+el.dataset.attIn;
+      if(connectingFrom&&connectingFrom.type==='input'){
+        send({cmd:'route_create',input:connectingFrom.key,output:attTarget,mode:'value'});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='logic-out'){
+        send({cmd:'logic_add_output',id:connectingFrom.lid,target:attTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='env-out'){
+        send({cmd:'env_add_output',id:connectingFrom.eid,target:attTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='lfo-out'){
+        send({cmd:'lfo_add_output',id:connectingFrom.lid,target:attTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='thr-out'){
+        send({cmd:'thr_add_output',id:connectingFrom.tid,target:attTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='att-out'){
+        send({cmd:'att_add_output',id:connectingFrom.aid,target:attTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='off-out'){
+        send({cmd:'off_add_output',id:connectingFrom.oid,target:attTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      connectingFrom={type:'att-in',key:attTarget};
+      clearSelection();el.style.color='#cc8844';
+    });
+  });
+
+  // Click attenuator body -> edit scale
+  document.querySelectorAll('.att-body').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el.closest('.att-block')._wasDragged)return;
+      const aid=parseInt(el.parentElement.dataset.attId);
+      const node=(cfg.attenuator_nodes||[]).find(n=>n.id===aid);
+      if(node)openAttPopup(node);
+    });
+  });
+
+  // Click attenuator output port
+  document.querySelectorAll('[data-att-out]').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el.closest('.att-block')._wasDragged)return;
+      const aid=parseInt(el.dataset.attOut);
+      const oidx=parseInt(el.dataset.attOutIdx);
+      if(oidx>=0){
+        const node=(cfg.attenuator_nodes||[]).find(n=>n.id===aid);
+        if(node&&node.outputs&&node.outputs[oidx])openAttCondPopup(node,oidx);
+        return;
+      }
+      if(connectingFrom&&connectingFrom.type==='att-out'&&connectingFrom.aid===aid){
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in')){
+        send({cmd:'att_add_output',id:aid,target:connectingFrom.key});
+        connectingFrom=null;clearSelection();return;
+      }
+      connectingFrom={type:'att-out',aid:aid};
+      clearSelection();el.style.color='#cc8844';
+    });
+  });
+
+  // Click offset input port
+  document.querySelectorAll('[data-off-in]').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el.closest('.off-block')._wasDragged)return;
+      const offTarget='off:'+el.dataset.offIn;
+      if(connectingFrom&&connectingFrom.type==='input'){
+        send({cmd:'route_create',input:connectingFrom.key,output:offTarget,mode:'value'});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='logic-out'){
+        send({cmd:'logic_add_output',id:connectingFrom.lid,target:offTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='env-out'){
+        send({cmd:'env_add_output',id:connectingFrom.eid,target:offTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='lfo-out'){
+        send({cmd:'lfo_add_output',id:connectingFrom.lid,target:offTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='thr-out'){
+        send({cmd:'thr_add_output',id:connectingFrom.tid,target:offTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='att-out'){
+        send({cmd:'att_add_output',id:connectingFrom.aid,target:offTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='off-out'){
+        send({cmd:'off_add_output',id:connectingFrom.oid,target:offTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      connectingFrom={type:'off-in',key:offTarget};
+      clearSelection();el.style.color='#44aacc';
+    });
+  });
+
+  // Click offset body -> edit offset
+  document.querySelectorAll('.off-body').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el.closest('.off-block')._wasDragged)return;
+      const oid=parseInt(el.parentElement.dataset.offId);
+      const node=(cfg.offset_nodes||[]).find(n=>n.id===oid);
+      if(node)openOffPopup(node);
+    });
+  });
+
+  // Click offset output port
+  document.querySelectorAll('[data-off-out]').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el.closest('.off-block')._wasDragged)return;
+      const oid=parseInt(el.dataset.offOut);
+      const oidx=parseInt(el.dataset.offOutIdx);
+      if(oidx>=0){
+        const node=(cfg.offset_nodes||[]).find(n=>n.id===oid);
+        if(node&&node.outputs&&node.outputs[oidx])openOffCondPopup(node,oidx);
+        return;
+      }
+      if(connectingFrom&&connectingFrom.type==='off-out'&&connectingFrom.oid===oid){
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in')){
+        send({cmd:'off_add_output',id:oid,target:connectingFrom.key});
+        connectingFrom=null;clearSelection();return;
+      }
+      connectingFrom={type:'off-out',oid:oid};
+      clearSelection();el.style.color='#44aacc';
     });
   });
 
@@ -1434,6 +1727,11 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
         send({cmd:'audio_set_input',id:connectingFrom.aid,input:'audio:'+aid+':band:'+bandIdx});
         connectingFrom=null;clearSelection();return;
       }
+      if(connectingFrom&&connectingFrom.type==='output'&&(connectingFrom.key==='shader:fft'||connectingFrom.key==='shader:wave')){
+        const which=connectingFrom.key==='shader:fft'?'fft':'wave';
+        send({cmd:'shader_set_source',which:which,source:'node:'+aid+':band:'+bandIdx});
+        connectingFrom=null;clearSelection();return;
+      }
       connectingFrom={type:'audio-band-out',aid:aid,bandIdx:bandIdx};
       clearSelection();el.style.color='#ffaa00';
     });
@@ -1459,7 +1757,7 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
         send({cmd:'shader_set_source',which:which,source:'node:'+aid});
         connectingFrom=null;clearSelection();return;
       }
-      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in')){
+      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in')){
         send({cmd:'audio_add_output',id:aid,target:connectingFrom.key});
         connectingFrom=null;clearSelection();return;
       }
@@ -1477,7 +1775,7 @@ const DRAG_THRESHOLD=4;
 
 function initDrag(){
   const inner=document.getElementById('diagram-inner');
-  inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.audio-block,.audio-dev-block').forEach(el=>{
+  inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.att-block,.off-block,.audio-block,.audio-dev-block').forEach(el=>{
     el._wasDragged=false;
     el.addEventListener('pointerdown',onDragStart);
   });
@@ -1496,7 +1794,7 @@ function onDragStart(e){
     groupDrag=true;
     groupDragOrigins=[];
     const inner=document.getElementById('diagram-inner');
-    inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.audio-block,.audio-dev-block').forEach(b=>{
+    inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.att-block,.off-block,.audio-block,.audio-dev-block').forEach(b=>{
       const bk=blockPosKey(b);
       if(bk&&selectedSet.has(bk)){
         groupDragOrigins.push({el:b,origX:parseInt(b.style.left)||0,origY:parseInt(b.style.top)||0});
@@ -1677,7 +1975,7 @@ function applyDiagramTransform(){
       selectedSet.clear();
       const inner=document.getElementById('diagram-inner');
       if(inner){
-        inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.audio-block,.audio-dev-block').forEach(el=>{
+        inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.att-block,.off-block,.audio-block,.audio-dev-block').forEach(el=>{
           const br=el.getBoundingClientRect();
           if(br.left<selRight&&br.right>selLeft&&br.top<selBottom&&br.bottom>selTop){
             const pk=blockPosKey(el);
@@ -1703,7 +2001,7 @@ function fitAll(){
   const diagram=document.getElementById('diagram');
   const inner=document.getElementById('diagram-inner');
   if(!diagram||!inner)return;
-  const blocks=inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.audio-block,.audio-dev-block');
+  const blocks=inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.att-block,.off-block,.audio-block,.audio-dev-block');
   if(!blocks.length){dZoom=1;dPanX=0;dPanY=0;applyDiagramTransform();drawRoutes();return}
   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
   blocks.forEach(el=>{
@@ -1731,7 +2029,7 @@ function clearSelection(){
 function updateSelectionVisuals(){
   const inner=document.getElementById('diagram-inner');
   if(!inner)return;
-  inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.audio-block,.audio-dev-block').forEach(el=>{
+  inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.att-block,.off-block,.audio-block,.audio-dev-block').forEach(el=>{
     const pk=blockPosKey(el);
     if(pk)el.classList.toggle('selected',selectedSet.has(pk));
   });
@@ -1743,6 +2041,8 @@ function blockPosKey(el){
   if(el.dataset.envId)return posKey('env',el.dataset.envId);
   if(el.dataset.lfoId)return posKey('lfo',el.dataset.lfoId);
   if(el.dataset.thrId)return posKey('thr',el.dataset.thrId);
+  if(el.dataset.attId)return posKey('att',el.dataset.attId);
+  if(el.dataset.offId)return posKey('off',el.dataset.offId);
   if(el.dataset.audioId)return posKey('audio',el.dataset.audioId);
   if(el.dataset.adevId)return posKey('adev',el.dataset.adevId);
   if(el.dataset.output)return posKey('output',el.dataset.output);
@@ -1802,6 +2102,12 @@ function resolveTargetEl(target){
   if(target.startsWith('thr:')){
     return document.querySelector('[data-thr-in="'+target.substring(4)+'"]');
   }
+  if(target.startsWith('att:')){
+    return document.querySelector('[data-att-in="'+target.substring(4)+'"]');
+  }
+  if(target.startsWith('off:')){
+    return document.querySelector('[data-off-in="'+target.substring(4)+'"]');
+  }
   if(target.startsWith('audio:')){
     return document.querySelector('[data-audio-in="'+target.substring(6)+'"]');
   }
@@ -1821,6 +2127,8 @@ function drawRoutes(){
   const envNodes=cfg.envelope_nodes||[];
   const lfoNodes=cfg.lfo_nodes||[];
   const thrNodes=cfg.threshold_nodes||[];
+  const attNodes=cfg.attenuator_nodes||[];
+  const offNodes=cfg.offset_nodes||[];
 
   // MIDI routes
   for(const route of routes){
@@ -1968,6 +2276,66 @@ function drawRoutes(){
     }
   }
 
+  // Attenuator outputs
+  for(const an of attNodes){
+    const outs=an.outputs||[];
+    for(let oi=0;oi<outs.length;oi++){
+      const outEntry=outs[oi];
+      if(!outEntry.target)continue;
+      const outPortEl=document.querySelector('[data-att-out="'+an.id+'"][data-att-out-idx="'+oi+'"]');
+      if(!outPortEl)continue;
+      const targetEl=resolveTargetEl(outEntry.target);
+      if(!targetEl)continue;
+      const oc=outEntry.condition||{};
+      const om=oc.mode||'always';
+      const attColor=om==='always'?'#cc8844':om==='prob'?'#aa66ff':'#66aaff';
+      const oiCopy=oi;
+      const onDbl=()=>openAttCondPopup(an,oiCopy);
+      const pts=drawLine(svg,R,outPortEl,targetEl,attColor,null,onDbl);
+      pts.path.dataset.src='att:'+an.id;
+      if(outEntry.target.startsWith('param:')){
+        const pn=outEntry.target.substring(6);
+        pts.path.dataset.valueParam=pn;
+        const cv=cfg.params&&cfg.params[pn]?cfg.params[pn].value:0;
+        pts.path.setAttribute('stroke-opacity',Math.max(0.15,cv).toString());
+      } else {pts.path.setAttribute('stroke-opacity','0.2')}
+      let lbl='';
+      if(om==='prob')lbl=Math.round((oc.prob||0.5)*100)+'%';
+      else if(om==='every')lbl=(oc.every_pos||1)+'/'+(oc.every_total||4);
+      if(lbl)drawLabel(svg,pts,lbl,attColor,onDbl);
+    }
+  }
+
+  // Offset outputs
+  for(const on of offNodes){
+    const outs=on.outputs||[];
+    for(let oi=0;oi<outs.length;oi++){
+      const outEntry=outs[oi];
+      if(!outEntry.target)continue;
+      const outPortEl=document.querySelector('[data-off-out="'+on.id+'"][data-off-out-idx="'+oi+'"]');
+      if(!outPortEl)continue;
+      const targetEl=resolveTargetEl(outEntry.target);
+      if(!targetEl)continue;
+      const oc=outEntry.condition||{};
+      const om=oc.mode||'always';
+      const offColor=om==='always'?'#44aacc':om==='prob'?'#aa66ff':'#66aaff';
+      const oiCopy=oi;
+      const onDbl=()=>openOffCondPopup(on,oiCopy);
+      const pts=drawLine(svg,R,outPortEl,targetEl,offColor,null,onDbl);
+      pts.path.dataset.src='off:'+on.id;
+      if(outEntry.target.startsWith('param:')){
+        const pn=outEntry.target.substring(6);
+        pts.path.dataset.valueParam=pn;
+        const cv=cfg.params&&cfg.params[pn]?cfg.params[pn].value:0;
+        pts.path.setAttribute('stroke-opacity',Math.max(0.15,cv).toString());
+      } else {pts.path.setAttribute('stroke-opacity','0.2')}
+      let lbl='';
+      if(om==='prob')lbl=Math.round((oc.prob||0.5)*100)+'%';
+      else if(om==='every')lbl=(oc.every_pos||1)+'/'+(oc.every_total||4);
+      if(lbl)drawLabel(svg,pts,lbl,offColor,onDbl);
+    }
+  }
+
   // Audio node input connections (green lines — device or band)
   const audioNodes=cfg.audio_nodes||[];
   for(const an of audioNodes){
@@ -2017,19 +2385,31 @@ function drawRoutes(){
   // Shader source connections (cyan lines)
   function drawShaderWire(src,which){
     if(!src)return;
+    const toEl=document.querySelector('[data-output="shader:'+which+'"]');
+    if(!toEl)return;
+    const color=which==='fft'?'#f80':'#0df';
+    const onDbl=()=>{send({cmd:'shader_set_source',which:which,source:null})};
     let fromEl=null;
     if(src.startsWith('node:')){
-      const nid=src.substring(5);
-      fromEl=document.querySelector('[data-audio-out="'+nid+'"][data-audio-out-idx="-1"]');
+      // Check for band-specific source: node:ID:band:X
+      const bandMatch=src.match(/^node:(\d+):band:(\d+)$/);
+      if(bandMatch){
+        const nid=bandMatch[1], bidx=bandMatch[2];
+        fromEl=document.querySelector('[data-audio-band-out="'+nid+'"][data-audio-band-idx="'+bidx+'"]');
+      }
+      if(!fromEl){
+        const nid=src.match(/^node:(\d+)/)[1];
+        fromEl=document.querySelector('[data-audio-out="'+nid+'"][data-audio-out-idx="-1"]');
+      }
     }else if(src.startsWith('dev:')){
       const did=src.substring(4);
       fromEl=document.querySelector('[data-adev-id="'+did+'"]');
     }
-    const toEl=document.querySelector('[data-output="shader:'+which+'"]');
-    if(fromEl&&toEl){
-      const pts=drawLine(svg,R,fromEl,toEl,'#0dd',null,()=>{send({cmd:'shader_set_source',which:which,source:null})});
-      pts.path.setAttribute('stroke-width','3');
+    if(fromEl){
+      const pts=drawLine(svg,R,fromEl,toEl,color,null,onDbl);
+      pts.path.setAttribute('stroke-width','2');
       pts.path.setAttribute('stroke-opacity','0.7');
+      pts.path.setAttribute('stroke-dasharray','6,3');
     }
   }
   drawShaderWire(cfg.shader_fft_source,'fft');
@@ -2444,6 +2824,142 @@ function openThrCondPopup(node,outIdx){
   });
   document.getElementById('cp-del').addEventListener('pointerdown',e=>{
     e.preventDefault();send({cmd:'thr_remove_output',id:node.id,target:outEntry.target});closePopup();
+  });
+}
+
+// ---- Attenuator Condition Popup ----
+function openAttPopup(node){
+  closePopup();
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  const scaleVal=Math.round((node.scale!=null?node.scale:1)*100);
+  popup.innerHTML=`
+    <h3>Attenuator</h3>
+    <div class="cond-row"><label>Scale</label><input id="atp-scale" type="range" min="0" max="200" value="${scaleVal}" style="width:120px"><span id="atp-scale-val" style="font-size:11px;color:#666;min-width:36px;text-align:right">${scaleVal}%</span></div>
+    <div class="cond-btns">
+      <div id="atp-ok">OK</div>
+      <div class="del-btn" id="atp-del">Delete</div>
+    </div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('atp-scale').addEventListener('input',()=>{document.getElementById('atp-scale-val').textContent=document.getElementById('atp-scale').value+'%'});
+  document.getElementById('atp-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    send({cmd:'att_set',id:node.id,scale:parseInt(document.getElementById('atp-scale').value)/100});
+    closePopup();
+  });
+  document.getElementById('atp-del').addEventListener('pointerdown',e=>{
+    e.preventDefault();send({cmd:'att_delete',id:node.id});closePopup();
+  });
+}
+
+function openOffPopup(node){
+  closePopup();
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  const ofsVal=Math.round((node.offset!=null?node.offset:0)*100);
+  popup.innerHTML=`
+    <h3>Offset</h3>
+    <div class="cond-row"><label>Offset</label><input id="ofp-ofs" type="range" min="-100" max="100" value="${ofsVal}" style="width:120px"><span id="ofp-ofs-val" style="font-size:11px;color:#666;min-width:36px;text-align:right">${ofsVal>0?'+':''}${ofsVal}%</span></div>
+    <div class="cond-btns">
+      <div id="ofp-ok">OK</div>
+      <div class="del-btn" id="ofp-del">Delete</div>
+    </div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('ofp-ofs').addEventListener('input',()=>{const v=document.getElementById('ofp-ofs').value;document.getElementById('ofp-ofs-val').textContent=(v>0?'+':'')+v+'%'});
+  document.getElementById('ofp-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    send({cmd:'off_set',id:node.id,offset:parseInt(document.getElementById('ofp-ofs').value)/100});
+    closePopup();
+  });
+  document.getElementById('ofp-del').addEventListener('pointerdown',e=>{
+    e.preventDefault();send({cmd:'off_delete',id:node.id});closePopup();
+  });
+}
+
+function openAttCondPopup(node,outIdx){
+  closePopup();
+  const outEntry=(node.outputs||[])[outIdx];
+  if(!outEntry)return;
+  const cond=outEntry.condition||{};
+  const mode=cond.mode||'always';
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  popup.innerHTML=`
+    <h3>Output: ${getOutputLabel(outEntry.target)}</h3>
+    <div class="cond-row"><label>Mode</label><select id="cp-mode">
+      <option value="always"${mode==='always'?' selected':''}>Always</option>
+      <option value="prob"${mode==='prob'?' selected':''}>Probability</option>
+    </select></div>
+    <div class="cond-row" id="cp-prob-row" style="display:${mode==='prob'?'flex':'none'}">
+      <label>Prob</label><input id="cp-prob" type="number" min="1" max="100" value="${Math.round((cond.prob||0.5)*100)}" style="width:60px"><span style="font-size:11px;color:#666">%</span>
+    </div>
+    <div class="cond-btns">
+      <div id="cp-ok">OK</div>
+      <div class="del-btn" id="cp-del">Disconnect</div>
+    </div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('cp-mode').addEventListener('change',()=>{
+    document.getElementById('cp-prob-row').style.display=document.getElementById('cp-mode').value==='prob'?'flex':'none';
+  });
+  document.getElementById('cp-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    const m=document.getElementById('cp-mode').value;
+    send({cmd:'att_set_output_condition',id:node.id,target:outEntry.target,mode:m,
+      prob:parseInt(document.getElementById('cp-prob').value||50)/100});
+    closePopup();
+  });
+  document.getElementById('cp-del').addEventListener('pointerdown',e=>{
+    e.preventDefault();send({cmd:'att_remove_output',id:node.id,target:outEntry.target});closePopup();
+  });
+}
+
+// ---- Offset Condition Popup ----
+function openOffCondPopup(node,outIdx){
+  closePopup();
+  const outEntry=(node.outputs||[])[outIdx];
+  if(!outEntry)return;
+  const cond=outEntry.condition||{};
+  const mode=cond.mode||'always';
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  popup.innerHTML=`
+    <h3>Output: ${getOutputLabel(outEntry.target)}</h3>
+    <div class="cond-row"><label>Mode</label><select id="cp-mode">
+      <option value="always"${mode==='always'?' selected':''}>Always</option>
+      <option value="prob"${mode==='prob'?' selected':''}>Probability</option>
+    </select></div>
+    <div class="cond-row" id="cp-prob-row" style="display:${mode==='prob'?'flex':'none'}">
+      <label>Prob</label><input id="cp-prob" type="number" min="1" max="100" value="${Math.round((cond.prob||0.5)*100)}" style="width:60px"><span style="font-size:11px;color:#666">%</span>
+    </div>
+    <div class="cond-btns">
+      <div id="cp-ok">OK</div>
+      <div class="del-btn" id="cp-del">Disconnect</div>
+    </div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('cp-mode').addEventListener('change',()=>{
+    document.getElementById('cp-prob-row').style.display=document.getElementById('cp-mode').value==='prob'?'flex':'none';
+  });
+  document.getElementById('cp-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    const m=document.getElementById('cp-mode').value;
+    send({cmd:'off_set_output_condition',id:node.id,target:outEntry.target,mode:m,
+      prob:parseInt(document.getElementById('cp-prob').value||50)/100});
+    closePopup();
+  });
+  document.getElementById('cp-del').addEventListener('pointerdown',e=>{
+    e.preventDefault();send({cmd:'off_remove_output',id:node.id,target:outEntry.target});closePopup();
   });
 }
 
@@ -2898,6 +3414,12 @@ document.getElementById('add-lfo-btn').addEventListener('pointerdown',e=>{
 });
 document.getElementById('add-thr-btn').addEventListener('pointerdown',e=>{
   e.preventDefault();send({cmd:'thr_create'});
+});
+document.getElementById('add-att-btn').addEventListener('pointerdown',e=>{
+  e.preventDefault();send({cmd:'att_create'});
+});
+document.getElementById('add-off-btn').addEventListener('pointerdown',e=>{
+  e.preventDefault();send({cmd:'off_create'});
 });
 document.getElementById('add-aenv-btn').addEventListener('pointerdown',e=>{
   e.preventDefault();send({cmd:'audio_create',type:'envelope'});

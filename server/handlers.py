@@ -438,6 +438,130 @@ async def websocket_endpoint(ws: WebSocket):
                                 break
                         break
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
+            # ---- Attenuator CRUD ----
+            elif cmd == "att_create":
+                sd = config["scene_data"][config["scene"]]
+                aid = sd.get("next_attenuator_id", 1)
+                node = {"id": aid, "scale": 1.0, "outputs": []}
+                sd.setdefault("attenuator_nodes", []).append(node)
+                sd["next_attenuator_id"] = aid + 1
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "att_delete":
+                sd = config["scene_data"][config["scene"]]
+                aid = int(data["id"])
+                sd["attenuator_nodes"] = [n for n in sd.get("attenuator_nodes", []) if n["id"] != aid]
+                prefix = f"att:{aid}:"
+                sd["midi_routes"] = [r for r in sd.get("midi_routes", []) if not r["output"].startswith(prefix)]
+                for nlist_key in ("logic_nodes", "envelope_nodes", "lfo_nodes", "threshold_nodes", "attenuator_nodes", "offset_nodes"):
+                    for n in sd.get(nlist_key, []):
+                        n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
+                st.rebuild_route_index()
+                st.attenuator_states.pop(aid, None)
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "att_set":
+                sd = config["scene_data"][config["scene"]]
+                aid = int(data["id"])
+                for n in sd.get("attenuator_nodes", []):
+                    if n["id"] == aid:
+                        if "scale" in data: n["scale"] = float(data["scale"])
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "att_add_output":
+                sd = config["scene_data"][config["scene"]]
+                aid = int(data["id"])
+                target = data["target"]
+                for n in sd.get("attenuator_nodes", []):
+                    if n["id"] == aid:
+                        outputs = n.setdefault("outputs", [])
+                        if not any(o["target"] == target for o in outputs):
+                            outputs.append({"target": target, "condition": {}})
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "att_remove_output":
+                sd = config["scene_data"][config["scene"]]
+                aid = int(data["id"])
+                target = data["target"]
+                for n in sd.get("attenuator_nodes", []):
+                    if n["id"] == aid:
+                        n["outputs"] = [o for o in n.get("outputs", []) if o["target"] != target]
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "att_set_output_condition":
+                sd = config["scene_data"][config["scene"]]
+                aid = int(data["id"])
+                target = data["target"]
+                cond = {"mode": data.get("mode", "always"), "prob": float(data.get("prob", 0.5)),
+                        "every_pos": int(data.get("every_pos", 1)), "every_total": int(data.get("every_total", 4))}
+                for n in sd.get("attenuator_nodes", []):
+                    if n["id"] == aid:
+                        for o in n.get("outputs", []):
+                            if o["target"] == target:
+                                o["condition"] = cond
+                                break
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            # ---- Offset CRUD ----
+            elif cmd == "off_create":
+                sd = config["scene_data"][config["scene"]]
+                oid = sd.get("next_offset_id", 1)
+                node = {"id": oid, "offset": 0.0, "outputs": []}
+                sd.setdefault("offset_nodes", []).append(node)
+                sd["next_offset_id"] = oid + 1
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "off_delete":
+                sd = config["scene_data"][config["scene"]]
+                oid = int(data["id"])
+                sd["offset_nodes"] = [n for n in sd.get("offset_nodes", []) if n["id"] != oid]
+                prefix = f"off:{oid}:"
+                sd["midi_routes"] = [r for r in sd.get("midi_routes", []) if not r["output"].startswith(prefix)]
+                for nlist_key in ("logic_nodes", "envelope_nodes", "lfo_nodes", "threshold_nodes", "attenuator_nodes", "offset_nodes"):
+                    for n in sd.get(nlist_key, []):
+                        n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
+                st.rebuild_route_index()
+                st.offset_states.pop(oid, None)
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "off_set":
+                sd = config["scene_data"][config["scene"]]
+                oid = int(data["id"])
+                for n in sd.get("offset_nodes", []):
+                    if n["id"] == oid:
+                        if "offset" in data: n["offset"] = float(data["offset"])
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "off_add_output":
+                sd = config["scene_data"][config["scene"]]
+                oid = int(data["id"])
+                target = data["target"]
+                for n in sd.get("offset_nodes", []):
+                    if n["id"] == oid:
+                        outputs = n.setdefault("outputs", [])
+                        if not any(o["target"] == target for o in outputs):
+                            outputs.append({"target": target, "condition": {}})
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "off_remove_output":
+                sd = config["scene_data"][config["scene"]]
+                oid = int(data["id"])
+                target = data["target"]
+                for n in sd.get("offset_nodes", []):
+                    if n["id"] == oid:
+                        n["outputs"] = [o for o in n.get("outputs", []) if o["target"] != target]
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "off_set_output_condition":
+                sd = config["scene_data"][config["scene"]]
+                oid = int(data["id"])
+                target = data["target"]
+                cond = {"mode": data.get("mode", "always"), "prob": float(data.get("prob", 0.5)),
+                        "every_pos": int(data.get("every_pos", 1)), "every_total": int(data.get("every_total", 4))}
+                for n in sd.get("offset_nodes", []):
+                    if n["id"] == oid:
+                        for o in n.get("outputs", []):
+                            if o["target"] == target:
+                                o["condition"] = cond
+                                break
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
             # ---- Devices ----
             elif cmd == "midi_add_device":
                 port_name = data.get("port")
@@ -680,6 +804,10 @@ def _build_save_data(config, DISPLAY):
             "next_env_id": sd.get("next_env_id", 1),
             "next_lfo_id": sd.get("next_lfo_id", 1),
             "next_threshold_id": sd.get("next_threshold_id", 1),
+            "attenuator_nodes": sd.get("attenuator_nodes", []),
+            "next_attenuator_id": sd.get("next_attenuator_id", 1),
+            "offset_nodes": sd.get("offset_nodes", []),
+            "next_offset_id": sd.get("next_offset_id", 1),
             "diagram_positions": sd.get("diagram_positions", {}),
             "visible_outputs": sd.get("visible_outputs", []),
             "audio_nodes": sd.get("audio_nodes", []),
@@ -721,6 +849,10 @@ def _apply_config(config, saved, DISPLAY):
                 sd["next_env_id"] = saved_sd.get("next_env_id", 1)
                 sd["next_lfo_id"] = saved_sd.get("next_lfo_id", 1)
                 sd["next_threshold_id"] = saved_sd.get("next_threshold_id", 1)
+                sd["attenuator_nodes"] = saved_sd.get("attenuator_nodes", [])
+                sd["next_attenuator_id"] = saved_sd.get("next_attenuator_id", 1)
+                sd["offset_nodes"] = saved_sd.get("offset_nodes", [])
+                sd["next_offset_id"] = saved_sd.get("next_offset_id", 1)
                 sd["diagram_positions"] = saved_sd.get("diagram_positions", {})
                 sd["visible_outputs"] = saved_sd.get("visible_outputs", [])
                 sd["audio_nodes"] = saved_sd.get("audio_nodes", [])

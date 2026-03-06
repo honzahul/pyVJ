@@ -1,7 +1,7 @@
 {
-  "scene": "forest",
+  "scene": "blob",
   "params": {
-    "speed": 0.62,
+    "speed": 0.38,
     "fog": 0.4,
     "zoom": 0.0,
     "grain": 0.08,
@@ -14,6 +14,161 @@
     "noise_amt": 0.03
   },
   "scene_data": {
+    "audio_landscape": {
+      "params": {
+        "terrain_h": 0.5,
+        "fly_speed": 1.6135074126872244e-29,
+        "color_mode": 0.0,
+        "cam_height": 0.5,
+        "glow_amt": 0.3
+      },
+      "midi_routes": [],
+      "logic_nodes": [],
+      "envelope_nodes": [],
+      "lfo_nodes": [],
+      "threshold_nodes": [],
+      "next_route_id": 1,
+      "next_logic_id": 1,
+      "next_env_id": 1,
+      "next_lfo_id": 1,
+      "next_threshold_id": 1,
+      "attenuator_nodes": [],
+      "next_attenuator_id": 1,
+      "offset_nodes": [],
+      "next_offset_id": 1,
+      "diagram_positions": {
+        "input:dev:1:ch3:note:36": {
+          "x": 35.3333740234375,
+          "y": 93.33331298828125
+        },
+        "input:dev:1:ch4:note:36": {
+          "x": 35.3333740234375,
+          "y": 157.33331298828125
+        },
+        "input:dev:1:ch1:note:36": {
+          "x": 35.3333740234375,
+          "y": 221.33331298828125
+        },
+        "input:dev:1:ch8:note:36": {
+          "x": 35.3333740234375,
+          "y": 285.33331298828125
+        },
+        "input:dev:1:ch11:note:36": {
+          "x": 35.3333740234375,
+          "y": 349.33331298828125
+        },
+        "adev:1": {
+          "x": 284,
+          "y": 159
+        },
+        "output:shader:fft": {
+          "x": 343,
+          "y": 343
+        },
+        "output:shader:wave": {
+          "x": 447,
+          "y": 422
+        },
+        "audio:1": {
+          "x": 670,
+          "y": 280
+        },
+        "output:param:fly_speed": {
+          "x": 1124,
+          "y": 166
+        }
+      },
+      "visible_outputs": [
+        "shader:fft",
+        "shader:wave",
+        "param:fly_speed"
+      ],
+      "audio_nodes": [
+        {
+          "id": 1,
+          "type": "fft",
+          "input": "device:1",
+          "settings": {
+            "bands": 8,
+            "scale": "log",
+            "smoothing": 0.8,
+            "min_db": -60,
+            "max_db": 0
+          },
+          "outputs": []
+        }
+      ],
+      "next_audio_id": 2,
+      "shader_fft_source": "dev:1",
+      "shader_wave_source": "dev:1"
+    },
+    "blob": {
+      "params": {
+        "spikes": 0.16,
+        "veins": 0.51,
+        "veinspeed": 0.32,
+        "fftmorph": 0.73,
+        "wavemorph": 0.64,
+        "skincolor": 1.0,
+        "mucus": 0.84
+      },
+      "midi_routes": [],
+      "logic_nodes": [],
+      "envelope_nodes": [],
+      "lfo_nodes": [],
+      "threshold_nodes": [],
+      "next_route_id": 1,
+      "next_logic_id": 1,
+      "next_env_id": 1,
+      "next_lfo_id": 1,
+      "next_threshold_id": 1,
+      "attenuator_nodes": [],
+      "next_attenuator_id": 1,
+      "offset_nodes": [],
+      "next_offset_id": 1,
+      "diagram_positions": {
+        "input:dev:1:ch3:note:36": {
+          "x": 10,
+          "y": 10
+        },
+        "input:dev:1:ch4:note:36": {
+          "x": 10,
+          "y": 74
+        },
+        "input:dev:1:ch1:note:36": {
+          "x": 10,
+          "y": 138
+        },
+        "input:dev:1:ch8:note:36": {
+          "x": 10,
+          "y": 202
+        },
+        "input:dev:1:ch11:note:36": {
+          "x": 10,
+          "y": 266
+        },
+        "adev:1": {
+          "x": 10,
+          "y": 330
+        },
+        "output:shader:fft": {
+          "x": 584,
+          "y": 273
+        },
+        "output:shader:wave": {
+          "x": 408,
+          "y": 471
+        }
+      },
+      "visible_outputs": [
+        "shader:fft",
+        "shader:wave"
+      ],
+      "audio_nodes": [],
+      "next_audio_id": 1,
+      "shader_fft_source": "dev:1",
+      "shader_wave_source": "dev:1"
+    },
     "city": {
       "params": {
         "cloudcover": 0.3,
@@ -31,8 +186,16 @@
       "next_env_id": 1,
       "next_lfo_id": 1,
       "next_threshold_id": 1,
+      "attenuator_nodes": [],
+      "next_attenuator_id": 1,
+      "offset_nodes": [],
+      "next_offset_id": 1,
       "diagram_positions": {},
-      "visible_outputs": []
+      "visible_outputs": [],
+      "audio_nodes": [],
+      "next_audio_id": 1,
+      "shader_fft_source": null,
+      "shader_wave_source": null
     },
     "clouds": {
       "params": {
@@ -260,6 +423,10 @@
       "next_env_id": 5,
       "next_lfo_id": 4,
       "next_threshold_id": 4,
+      "attenuator_nodes": [],
+      "next_attenuator_id": 1,
+      "offset_nodes": [],
+      "next_offset_id": 1,
       "diagram_positions": {
         "input:dev:1:ch3:note:36": {
           "x": 463.75,
@@ -361,7 +528,11 @@
       "visible_outputs": [
         "trigger:displace",
         "trigger:wireframe"
-      ]
+      ],
+      "audio_nodes": [],
+      "next_audio_id": 1,
+      "shader_fft_source": null,
+      "shader_wave_source": null
     },
     "forest": {
       "params": {
@@ -370,7 +541,7 @@
         "edgeglow": 1.0,
         "orbspeed": 0.4,
         "doorvis": 0.96,
-        "doorlightint": 0.12540493101843062,
+        "doorlightint": 0.104443844060011,
         "veinred": 1.0,
         "doorapproach": 0.69
       },
@@ -493,6 +664,10 @@
       "next_env_id": 3,
       "next_lfo_id": 3,
       "next_threshold_id": 2,
+      "attenuator_nodes": [],
+      "next_attenuator_id": 1,
+      "offset_nodes": [],
+      "next_offset_id": 1,
       "diagram_positions": {
         "input:dev:1:ch3:note:36": {
           "x": 10,
@@ -561,6 +736,18 @@
         "output:trigger:wireframe": {
           "x": 337,
           "y": 189
+        },
+        "output:shader:fft": {
+          "x": 494,
+          "y": 298
+        },
+        "adev:1": {
+          "x": 0,
+          "y": 331
+        },
+        "output:shader:wave": {
+          "x": 472,
+          "y": 337
         }
       },
       "visible_outputs": [
@@ -570,8 +757,14 @@
         "param:speed",
         "param:zoom",
         "trigger:flash",
-        "trigger:wireframe"
-      ]
+        "trigger:wireframe",
+        "shader:fft",
+        "shader:wave"
+      ],
+      "audio_nodes": [],
+      "next_audio_id": 1,
+      "shader_fft_source": "dev:1",
+      "shader_wave_source": "dev:1"
     },
     "planet": {
       "params": {
@@ -644,6 +837,10 @@
       "next_env_id": 3,
       "next_lfo_id": 1,
       "next_threshold_id": 1,
+      "attenuator_nodes": [],
+      "next_attenuator_id": 1,
+      "offset_nodes": [],
+      "next_offset_id": 1,
       "diagram_positions": {
         "input:dev:1:ch3:note:36": {
           "x": 10,
@@ -685,7 +882,76 @@
       "visible_outputs": [
         "trigger:orbs",
         "param:edgeglow"
-      ]
+      ],
+      "audio_nodes": [],
+      "next_audio_id": 1,
+      "shader_fft_source": null,
+      "shader_wave_source": null
+    },
+    "spectrum": {
+      "params": {
+        "bar_width": 0.5,
+        "glow": 0.4,
+        "mirror": 0.0,
+        "color_shift": 0.0,
+        "smoothing": 0.3
+      },
+      "midi_routes": [],
+      "logic_nodes": [],
+      "envelope_nodes": [],
+      "lfo_nodes": [],
+      "threshold_nodes": [],
+      "next_route_id": 1,
+      "next_logic_id": 1,
+      "next_env_id": 1,
+      "next_lfo_id": 1,
+      "next_threshold_id": 1,
+      "attenuator_nodes": [],
+      "next_attenuator_id": 1,
+      "offset_nodes": [],
+      "next_offset_id": 1,
+      "diagram_positions": {
+        "input:dev:1:ch3:note:36": {
+          "x": 10.732360097323625,
+          "y": 24
+        },
+        "input:dev:1:ch4:note:36": {
+          "x": 10.732360097323625,
+          "y": 88
+        },
+        "input:dev:1:ch1:note:36": {
+          "x": 10.732360097323625,
+          "y": 152
+        },
+        "input:dev:1:ch8:note:36": {
+          "x": 10.732360097323625,
+          "y": 216
+        },
+        "input:dev:1:ch11:note:36": {
+          "x": 10.732360097323625,
+          "y": 280
+        },
+        "adev:1": {
+          "x": 10.732360097323625,
+          "y": 344
+        },
+        "output:shader:fft": {
+          "x": 547,
+          "y": 209
+        },
+        "output:shader:wave": {
+          "x": 545,
+          "y": 366
+        }
+      },
+      "visible_outputs": [
+        "shader:fft",
+        "shader:wave"
+      ],
+      "audio_nodes": [],
+      "next_audio_id": 1,
+      "shader_fft_source": "dev:1",
+      "shader_wave_source": "dev:1"
     }
   },
   "midi_inputs": [
@@ -704,6 +970,15 @@
   ],
   "input_aliases": {},
   "clock_settings": {},
+  "audio_devices": [
+    {
+      "index": 1,
+      "port": "Pole mikrofonu (Realtek(R) Audio)",
+      "enabled": true,
+      "buffer_size": 1024,
+      "sample_rate": 44100
+    }
+  ],
   "display_settings": {
     "width": 1280,
     "height": 720,
