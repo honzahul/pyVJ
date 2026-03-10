@@ -207,6 +207,25 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
 .off-out-port:hover{color:#44aacc}
 .off-out-port.connected{color:#4f4}
 .off-out-port.add-out{color:#444;font-size:18px;padding:6px 10px;min-width:28px;min-height:28px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+/* Sequencer blocks */
+.seq-block{border:1px solid #2a2a5a;border-radius:5px;background:#0e0e18;padding:0;cursor:grab;display:flex;flex-direction:row;align-items:stretch;min-width:80px;transition:border-color .15s,color .15s,box-shadow .15s;position:absolute;z-index:1;user-select:none}
+.seq-block.dragging{cursor:grabbing;z-index:10;opacity:.85}
+.seq-block:hover{border-color:#aa44ff}
+.seq-block.selected{border-color:#cc66ff;box-shadow:0 0 8px rgba(170,68,255,.2)}
+.seq-block .del{position:absolute;top:-5px;right:-5px;width:14px;height:14px;background:#f44;color:#fff;border-radius:50%;font-size:9px;line-height:14px;text-align:center;cursor:pointer;display:none;z-index:2}
+.seq-block:hover .del{display:block}
+.seq-ports{display:flex;flex-direction:column;justify-content:center;gap:2px;padding:3px 0 3px 4px}
+.seq-port{font-size:9px;color:#666;padding:2px 3px;border-radius:2px;cursor:pointer;transition:all .1s}
+.seq-port:hover{color:#aa44ff}
+.seq-port.connected{color:#4f4}
+.seq-body{padding:4px 8px;font-size:11px;color:#aaa;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:pointer}
+.seq-type{font-weight:bold;color:#aa44ff;font-size:11px}
+.seq-info{font-size:8px;color:#555}
+.seq-outs{display:flex;flex-direction:column;justify-content:center;gap:1px;padding:3px 4px 3px 0;align-items:flex-end}
+.seq-out-port{font-size:9px;color:#666;cursor:pointer;padding:1px 0;white-space:nowrap}
+.seq-out-port:hover{color:#aa44ff}
+.seq-out-port.connected{color:#4f4}
+.seq-out-port.add-out{color:#444;font-size:18px;padding:6px 10px;min-width:28px;min-height:28px;cursor:pointer;display:flex;align-items:center;justify-content:center}
 /* Audio blocks */
 .audio-block{border:1px solid #1a5a2a;border-radius:5px;background:#0e0e18;padding:0;cursor:grab;display:flex;flex-direction:row;align-items:stretch;min-width:80px;transition:border-color .15s,color .15s,box-shadow .15s;position:absolute;z-index:1;user-select:none}
 .audio-block.dragging{cursor:grabbing;z-index:10;opacity:.85}
@@ -294,6 +313,7 @@ h2{font-size:13px;color:#555;text-transform:uppercase;letter-spacing:2px;margin:
         <div class="learn-input-btn" id="add-thr-btn" style="font-size:10px;padding:5px 10px;border-color:#5a4a1a;color:#ccaa00">+ Thr</div>
         <div class="learn-input-btn" id="add-att-btn" style="font-size:10px;padding:5px 10px;border-color:#4a3a1a;color:#cc8844">+ Atten</div>
         <div class="learn-input-btn" id="add-off-btn" style="font-size:10px;padding:5px 10px;border-color:#1a3a4a;color:#44aacc">+ Offset</div>
+        <div class="learn-input-btn" id="add-seq-btn" style="font-size:10px;padding:5px 10px;border-color:#2a2a5a;color:#aa44ff">+ Seq</div>
         <div class="learn-input-btn" id="add-aenv-btn" style="font-size:10px;padding:5px 10px;border-color:#1a5a2a;color:#4CAF50">+ A.Env</div>
         <div class="learn-input-btn" id="add-abandf-btn" style="font-size:10px;padding:5px 10px;border-color:#1a5a2a;color:#4CAF50">+ Band</div>
         <div class="learn-input-btn" id="add-afft-btn" style="font-size:10px;padding:5px 10px;border-color:#1a5a2a;color:#4CAF50">+ FFT</div>
@@ -734,6 +754,7 @@ function autoLayout(){
   (cfg.threshold_nodes||[]).forEach(n=>placeCenter(posKey('thr',n.id),100,BLOCK_H+8));
   (cfg.attenuator_nodes||[]).forEach(n=>placeCenter(posKey('att',n.id),100,BLOCK_H+8));
   (cfg.offset_nodes||[]).forEach(n=>placeCenter(posKey('off',n.id),100,BLOCK_H+8));
+  (cfg.sequencer_nodes||[]).forEach(n=>placeCenter(posKey('seq',n.id),100,BLOCK_H+8));
   (cfg.audio_nodes||[]).forEach(n=>placeCenter(posKey('audio',n.id),100,BLOCK_H+8));
   if(placed)savePositions();
 }
@@ -748,6 +769,7 @@ function buildDiagram(){
   const thrNodes=cfg.threshold_nodes||[];
   const attNodes=cfg.attenuator_nodes||[];
   const offNodes=cfg.offset_nodes||[];
+  const seqNodes=cfg.sequencer_nodes||[];
   const audioNodes=cfg.audio_nodes||[];
   const audioDevices=cfg.audio_devices||[];
   const diagram=document.getElementById('diagram');
@@ -755,7 +777,7 @@ function buildDiagram(){
   if(!diagram||!inner)return;
 
   // Keep only SVG, remove old blocks
-  inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.att-block,.off-block,.audio-block,.audio-dev-block').forEach(el=>el.remove());
+  inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.att-block,.off-block,.seq-block,.audio-block,.audio-dev-block').forEach(el=>el.remove());
   applyDiagramTransform();
 
   autoLayout();
@@ -824,6 +846,7 @@ function buildDiagram(){
     for(const n of thrNodes)for(const o of(n.outputs||[]))if(o.target===targetKey)return true;
     for(const n of attNodes)for(const o of(n.outputs||[]))if(o.target===targetKey)return true;
     for(const n of offNodes)for(const o of(n.outputs||[]))if(o.target===targetKey)return true;
+    for(const n of seqNodes)for(const o of(n.outputs||[]))if(o.target===targetKey)return true;
     for(const n of audioNodes)for(const o of(n.outputs||[]))if(o.target===targetKey)return true;
     return false;
   }
@@ -967,6 +990,33 @@ function buildDiagram(){
     inner.appendChild(el);
   }
 
+  // Create sequencer blocks
+  for(const sn of seqNodes){
+    const k=posKey('seq',sn.id);
+    const p=getPos(k)||{x:0,y:0};
+    const trigConn=hasIncoming('seq:'+sn.id+':trig');
+    const resetConn=hasIncoming('seq:'+sn.id+':reset');
+    const outs=sn.outputs||[];
+    const steps=sn.steps||[];
+    const el=document.createElement('div');
+    el.className='seq-block';
+    el.dataset.seqId=sn.id;
+    let outsHtml='<div class="seq-outs">';
+    for(let oi=0;oi<outs.length;oi++){
+      outsHtml+='<div class="seq-out-port connected" data-seq-out="'+sn.id+'" data-seq-out-idx="'+oi+'">'+getOutputLabel(outs[oi].target)+'</div>';
+    }
+    outsHtml+='<div class="seq-out-port add-out" data-seq-out="'+sn.id+'" data-seq-out-idx="-1">+</div></div>';
+    el.innerHTML='<div class="seq-ports">'
+      +'<div class="seq-port'+(trigConn?' connected':'')+'" data-seq-in="'+sn.id+':trig">trig</div>'
+      +'<div class="seq-port'+(resetConn?' connected':'')+'" data-seq-in="'+sn.id+':reset">rst</div>'
+      +'</div>'
+      +'<div class="seq-body"><span class="seq-type">SEQ</span><span class="seq-info">'+steps.length+'step '+(sn.mode||'loop')+'</span></div>'
+      +outsHtml
+      +'<span class="del" data-seq-del="'+sn.id+'">x</span>';
+    el.style.left=p.x+'px';el.style.top=p.y+'px';
+    inner.appendChild(el);
+  }
+
   // Create audio device blocks (in diagram as source blocks)
   for(const ad of audioDevices){
     const k=posKey('adev',ad.index);
@@ -1055,6 +1105,8 @@ function buildDiagram(){
   for(const an of attNodes)for(const o of(an.outputs||[]))attOutputsSet.add(o.target);
   const offOutputsSet=new Set();
   for(const on of offNodes)for(const o of(on.outputs||[]))offOutputsSet.add(o.target);
+  const seqOutputsSet=new Set();
+  for(const sn of seqNodes)for(const o of(sn.outputs||[]))seqOutputsSet.add(o.target);
   const audioOutputsSet=new Set();
   for(const an of audioNodes)for(const o of(an.outputs||[]))audioOutputsSet.add(o.target);
   // Shader source connections count as "connected"
@@ -1063,12 +1115,12 @@ function buildDiagram(){
   if(cfg.shader_wave_source!=null)shaderConnected.add('shader:wave');
   const shownOutputs=outputs.filter(out=>
     visibleOutputs.has(out.key)||routedOutputs.has(out.key)||shaderConnected.has(out.key)||
-    logicOutputs.has(out.key)||envOutputs.has(out.key)||lfoOutputsSet.has(out.key)||thrOutputsSet.has(out.key)||attOutputsSet.has(out.key)||offOutputsSet.has(out.key)||audioOutputsSet.has(out.key));
+    logicOutputs.has(out.key)||envOutputs.has(out.key)||lfoOutputsSet.has(out.key)||thrOutputsSet.has(out.key)||attOutputsSet.has(out.key)||offOutputsSet.has(out.key)||seqOutputsSet.has(out.key)||audioOutputsSet.has(out.key));
   for(const out of shownOutputs){
     const k=posKey('output',out.key);
     const p=getPos(k)||{x:0,y:0};
     const isShader=out.type==='shader';
-    const isConnected=shaderConnected.has(out.key)||routedOutputs.has(out.key)||logicOutputs.has(out.key)||envOutputs.has(out.key)||lfoOutputsSet.has(out.key)||thrOutputsSet.has(out.key)||attOutputsSet.has(out.key)||offOutputsSet.has(out.key)||audioOutputsSet.has(out.key);
+    const isConnected=shaderConnected.has(out.key)||routedOutputs.has(out.key)||logicOutputs.has(out.key)||envOutputs.has(out.key)||lfoOutputsSet.has(out.key)||thrOutputsSet.has(out.key)||attOutputsSet.has(out.key)||offOutputsSet.has(out.key)||seqOutputsSet.has(out.key)||audioOutputsSet.has(out.key);
     const el=document.createElement('div');
     el.className=isShader?'block shader-output'+(isConnected?' connected':''):('block output-block'+(isConnected?' has-route':'')+(out.scope==='scene'?' scene-specific':''));
     el.dataset.output=out.key;
@@ -1083,7 +1135,7 @@ function buildDiagram(){
   // Preserve multi-selection across rebuilds
   if(selectedSet.size>0){
     const validKeys=new Set();
-    inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.att-block,.off-block,.audio-block,.audio-dev-block').forEach(el=>{
+    inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.att-block,.off-block,.seq-block,.audio-block,.audio-dev-block').forEach(el=>{
       const pk=blockPosKey(el);
       if(pk)validKeys.add(pk);
     });
@@ -1117,6 +1169,9 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
   document.querySelectorAll('[data-off-del]').forEach(el=>{
     el.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();send({cmd:'off_delete',id:parseInt(el.dataset.offDel)})});
   });
+  document.querySelectorAll('[data-seq-del]').forEach(el=>{
+    el.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();send({cmd:'seq_delete',id:parseInt(el.dataset.seqDel)})});
+  });
   document.querySelectorAll('[data-audio-del]').forEach(el=>{
     el.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();send({cmd:'audio_delete',id:parseInt(el.dataset.audioDel)})});
   });
@@ -1142,7 +1197,7 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
       if(connectingFrom&&connectingFrom.type==='input'&&connectingFrom.key===el.dataset.input){
         connectingFrom=null;clearSelection();return;
       }
-      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in')){
+      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in'||connectingFrom.type==='seq-in')){
         send({cmd:'route_create',input:el.dataset.input,output:connectingFrom.key});
         connectingFrom=null;clearSelection();return;
       }
@@ -1191,6 +1246,10 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
         send({cmd:'off_add_output',id:connectingFrom.oid,target:logicTarget});
         connectingFrom=null;clearSelection();return;
       }
+      if(connectingFrom&&connectingFrom.type==='seq-out'){
+        send({cmd:'seq_add_output',id:connectingFrom.sid,target:logicTarget});
+        connectingFrom=null;clearSelection();return;
+      }
       connectingFrom={type:'logic-in',key:logicTarget};
       clearSelection();el.style.color='#ffaa00';
     });
@@ -1222,7 +1281,7 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
       if(connectingFrom&&connectingFrom.type==='logic-out'&&connectingFrom.lid===lid){
         connectingFrom=null;clearSelection();return;
       }
-      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in')){
+      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in'||connectingFrom.type==='seq-in')){
         send({cmd:'logic_add_output',id:lid,target:connectingFrom.key});
         connectingFrom=null;clearSelection();return;
       }
@@ -1264,6 +1323,10 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
       }
       if(connectingFrom&&connectingFrom.type==='off-out'){
         send({cmd:'off_add_output',id:connectingFrom.oid,target:el.dataset.output});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='seq-out'){
+        send({cmd:'seq_add_output',id:connectingFrom.sid,target:el.dataset.output});
         connectingFrom=null;clearSelection();return;
       }
       if(connectingFrom&&connectingFrom.type==='audio-out'){
@@ -1336,6 +1399,10 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
         send({cmd:'off_add_output',id:connectingFrom.oid,target:envTarget});
         connectingFrom=null;clearSelection();return;
       }
+      if(connectingFrom&&connectingFrom.type==='seq-out'){
+        send({cmd:'seq_add_output',id:connectingFrom.sid,target:envTarget});
+        connectingFrom=null;clearSelection();return;
+      }
       connectingFrom={type:'env-in',key:envTarget};
       clearSelection();el.style.color='#ffaa00';
     });
@@ -1365,7 +1432,7 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
       if(connectingFrom&&connectingFrom.type==='env-out'&&connectingFrom.eid===eid){
         connectingFrom=null;clearSelection();return;
       }
-      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in')){
+      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in'||connectingFrom.type==='seq-in')){
         send({cmd:'env_add_output',id:eid,target:connectingFrom.key});
         connectingFrom=null;clearSelection();return;
       }
@@ -1407,6 +1474,10 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
         send({cmd:'off_add_output',id:connectingFrom.oid,target:lfoTarget});
         connectingFrom=null;clearSelection();return;
       }
+      if(connectingFrom&&connectingFrom.type==='seq-out'){
+        send({cmd:'seq_add_output',id:connectingFrom.sid,target:lfoTarget});
+        connectingFrom=null;clearSelection();return;
+      }
       connectingFrom={type:'lfo-in',key:lfoTarget};
       clearSelection();el.style.color='#ffaa00';
     });
@@ -1436,7 +1507,7 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
       if(connectingFrom&&connectingFrom.type==='lfo-out'&&connectingFrom.lid===lid){
         connectingFrom=null;clearSelection();return;
       }
-      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in')){
+      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in'||connectingFrom.type==='seq-in')){
         send({cmd:'lfo_add_output',id:lid,target:connectingFrom.key});
         connectingFrom=null;clearSelection();return;
       }
@@ -1478,6 +1549,10 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
         send({cmd:'off_add_output',id:connectingFrom.oid,target:thrTarget});
         connectingFrom=null;clearSelection();return;
       }
+      if(connectingFrom&&connectingFrom.type==='seq-out'){
+        send({cmd:'seq_add_output',id:connectingFrom.sid,target:thrTarget});
+        connectingFrom=null;clearSelection();return;
+      }
       connectingFrom={type:'thr-in',key:thrTarget};
       clearSelection();el.style.color='#ffaa00';
     });
@@ -1507,7 +1582,7 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
       if(connectingFrom&&connectingFrom.type==='thr-out'&&connectingFrom.tid===tid){
         connectingFrom=null;clearSelection();return;
       }
-      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in')){
+      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in'||connectingFrom.type==='seq-in')){
         send({cmd:'thr_add_output',id:tid,target:connectingFrom.key});
         connectingFrom=null;clearSelection();return;
       }
@@ -1549,6 +1624,10 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
         send({cmd:'off_add_output',id:connectingFrom.oid,target:attTarget});
         connectingFrom=null;clearSelection();return;
       }
+      if(connectingFrom&&connectingFrom.type==='seq-out'){
+        send({cmd:'seq_add_output',id:connectingFrom.sid,target:attTarget});
+        connectingFrom=null;clearSelection();return;
+      }
       connectingFrom={type:'att-in',key:attTarget};
       clearSelection();el.style.color='#cc8844';
     });
@@ -1578,7 +1657,7 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
       if(connectingFrom&&connectingFrom.type==='att-out'&&connectingFrom.aid===aid){
         connectingFrom=null;clearSelection();return;
       }
-      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in')){
+      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in'||connectingFrom.type==='seq-in')){
         send({cmd:'att_add_output',id:aid,target:connectingFrom.key});
         connectingFrom=null;clearSelection();return;
       }
@@ -1620,6 +1699,10 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
         send({cmd:'off_add_output',id:connectingFrom.oid,target:offTarget});
         connectingFrom=null;clearSelection();return;
       }
+      if(connectingFrom&&connectingFrom.type==='seq-out'){
+        send({cmd:'seq_add_output',id:connectingFrom.sid,target:offTarget});
+        connectingFrom=null;clearSelection();return;
+      }
       connectingFrom={type:'off-in',key:offTarget};
       clearSelection();el.style.color='#44aacc';
     });
@@ -1649,12 +1732,87 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
       if(connectingFrom&&connectingFrom.type==='off-out'&&connectingFrom.oid===oid){
         connectingFrom=null;clearSelection();return;
       }
-      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in')){
+      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in'||connectingFrom.type==='seq-in')){
         send({cmd:'off_add_output',id:oid,target:connectingFrom.key});
         connectingFrom=null;clearSelection();return;
       }
       connectingFrom={type:'off-out',oid:oid};
       clearSelection();el.style.color='#44aacc';
+    });
+  });
+
+  // Click sequencer input port
+  document.querySelectorAll('[data-seq-in]').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el.closest('.seq-block')._wasDragged)return;
+      const seqTarget='seq:'+el.dataset.seqIn;
+      if(connectingFrom&&connectingFrom.type==='input'){
+        send({cmd:'route_create',input:connectingFrom.key,output:seqTarget,mode:'value'});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='logic-out'){
+        send({cmd:'logic_add_output',id:connectingFrom.lid,target:seqTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='env-out'){
+        send({cmd:'env_add_output',id:connectingFrom.eid,target:seqTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='lfo-out'){
+        send({cmd:'lfo_add_output',id:connectingFrom.lid,target:seqTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='thr-out'){
+        send({cmd:'thr_add_output',id:connectingFrom.tid,target:seqTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='att-out'){
+        send({cmd:'att_add_output',id:connectingFrom.aid,target:seqTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='off-out'){
+        send({cmd:'off_add_output',id:connectingFrom.oid,target:seqTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&connectingFrom.type==='seq-out'){
+        send({cmd:'seq_add_output',id:connectingFrom.sid,target:seqTarget});
+        connectingFrom=null;clearSelection();return;
+      }
+      connectingFrom={type:'seq-in',key:seqTarget};
+      clearSelection();el.style.color='#aa44ff';
+    });
+  });
+
+  // Click sequencer body -> edit sequencer
+  document.querySelectorAll('.seq-body').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el.closest('.seq-block')._wasDragged)return;
+      const sid=parseInt(el.parentElement.dataset.seqId);
+      const node=(cfg.sequencer_nodes||[]).find(n=>n.id===sid);
+      if(node)openSeqPopup(node);
+    });
+  });
+
+  // Click sequencer output port
+  document.querySelectorAll('[data-seq-out]').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(el.closest('.seq-block')._wasDragged)return;
+      const sid=parseInt(el.dataset.seqOut);
+      const oidx=parseInt(el.dataset.seqOutIdx);
+      if(oidx>=0){
+        const node=(cfg.sequencer_nodes||[]).find(n=>n.id===sid);
+        if(node&&node.outputs&&node.outputs[oidx])openSeqCondPopup(node,oidx);
+        return;
+      }
+      if(connectingFrom&&connectingFrom.type==='seq-out'&&connectingFrom.sid===sid){
+        connectingFrom=null;clearSelection();return;
+      }
+      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in'||connectingFrom.type==='seq-in')){
+        send({cmd:'seq_add_output',id:sid,target:connectingFrom.key});
+        connectingFrom=null;clearSelection();return;
+      }
+      connectingFrom={type:'seq-out',sid:sid};
+      clearSelection();el.style.color='#aa44ff';
     });
   });
 
@@ -1757,7 +1915,7 @@ function wireEvents(inputs, logicNodes, envNodes, lfoNodes, thrNodes, audioNodes
         send({cmd:'shader_set_source',which:which,source:'node:'+aid});
         connectingFrom=null;clearSelection();return;
       }
-      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in')){
+      if(connectingFrom&&(connectingFrom.type==='output'||connectingFrom.type==='logic-in'||connectingFrom.type==='env-in'||connectingFrom.type==='lfo-in'||connectingFrom.type==='thr-in'||connectingFrom.type==='att-in'||connectingFrom.type==='off-in'||connectingFrom.type==='seq-in')){
         send({cmd:'audio_add_output',id:aid,target:connectingFrom.key});
         connectingFrom=null;clearSelection();return;
       }
@@ -1775,7 +1933,7 @@ const DRAG_THRESHOLD=4;
 
 function initDrag(){
   const inner=document.getElementById('diagram-inner');
-  inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.att-block,.off-block,.audio-block,.audio-dev-block').forEach(el=>{
+  inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.att-block,.off-block,.seq-block,.audio-block,.audio-dev-block').forEach(el=>{
     el._wasDragged=false;
     el.addEventListener('pointerdown',onDragStart);
   });
@@ -1975,7 +2133,7 @@ function applyDiagramTransform(){
       selectedSet.clear();
       const inner=document.getElementById('diagram-inner');
       if(inner){
-        inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.att-block,.off-block,.audio-block,.audio-dev-block').forEach(el=>{
+        inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.att-block,.off-block,.seq-block,.audio-block,.audio-dev-block').forEach(el=>{
           const br=el.getBoundingClientRect();
           if(br.left<selRight&&br.right>selLeft&&br.top<selBottom&&br.bottom>selTop){
             const pk=blockPosKey(el);
@@ -2029,7 +2187,7 @@ function clearSelection(){
 function updateSelectionVisuals(){
   const inner=document.getElementById('diagram-inner');
   if(!inner)return;
-  inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.att-block,.off-block,.audio-block,.audio-dev-block').forEach(el=>{
+  inner.querySelectorAll('.block,.logic-block,.env-block,.lfo-block,.thr-block,.att-block,.off-block,.seq-block,.audio-block,.audio-dev-block').forEach(el=>{
     const pk=blockPosKey(el);
     if(pk)el.classList.toggle('selected',selectedSet.has(pk));
   });
@@ -2043,6 +2201,7 @@ function blockPosKey(el){
   if(el.dataset.thrId)return posKey('thr',el.dataset.thrId);
   if(el.dataset.attId)return posKey('att',el.dataset.attId);
   if(el.dataset.offId)return posKey('off',el.dataset.offId);
+  if(el.dataset.seqId)return posKey('seq',el.dataset.seqId);
   if(el.dataset.audioId)return posKey('audio',el.dataset.audioId);
   if(el.dataset.adevId)return posKey('adev',el.dataset.adevId);
   if(el.dataset.output)return posKey('output',el.dataset.output);
@@ -2107,6 +2266,9 @@ function resolveTargetEl(target){
   }
   if(target.startsWith('off:')){
     return document.querySelector('[data-off-in="'+target.substring(4)+'"]');
+  }
+  if(target.startsWith('seq:')){
+    return document.querySelector('[data-seq-in="'+target.substring(4)+'"]');
   }
   if(target.startsWith('audio:')){
     return document.querySelector('[data-audio-in="'+target.substring(6)+'"]');
@@ -2333,6 +2495,37 @@ function drawRoutes(){
       if(om==='prob')lbl=Math.round((oc.prob||0.5)*100)+'%';
       else if(om==='every')lbl=(oc.every_pos||1)+'/'+(oc.every_total||4);
       if(lbl)drawLabel(svg,pts,lbl,offColor,onDbl);
+    }
+  }
+
+  // Sequencer outputs
+  const seqNodes2=cfg.sequencer_nodes||[];
+  for(const sn of seqNodes2){
+    const outs=sn.outputs||[];
+    for(let oi=0;oi<outs.length;oi++){
+      const outEntry=outs[oi];
+      if(!outEntry.target)continue;
+      const outPortEl=document.querySelector('[data-seq-out="'+sn.id+'"][data-seq-out-idx="'+oi+'"]');
+      if(!outPortEl)continue;
+      const targetEl=resolveTargetEl(outEntry.target);
+      if(!targetEl)continue;
+      const oc=outEntry.condition||{};
+      const om=oc.mode||'always';
+      const seqColor=om==='always'?'#aa44ff':om==='prob'?'#cc66ff':'#66aaff';
+      const oiCopy=oi;
+      const onDbl=()=>openSeqCondPopup(sn,oiCopy);
+      const pts=drawLine(svg,R,outPortEl,targetEl,seqColor,null,onDbl);
+      pts.path.dataset.src='seq:'+sn.id;
+      if(outEntry.target.startsWith('param:')){
+        const pn=outEntry.target.substring(6);
+        pts.path.dataset.valueParam=pn;
+        const cv=cfg.params&&cfg.params[pn]?cfg.params[pn].value:0;
+        pts.path.setAttribute('stroke-opacity',Math.max(0.15,cv).toString());
+      } else {pts.path.setAttribute('stroke-opacity','0.2')}
+      let lbl='';
+      if(om==='prob')lbl=Math.round((oc.prob||0.5)*100)+'%';
+      else if(om==='every')lbl=(oc.every_pos||1)+'/'+(oc.every_total||4);
+      if(lbl)drawLabel(svg,pts,lbl,seqColor,onDbl);
     }
   }
 
@@ -2963,6 +3156,134 @@ function openOffCondPopup(node,outIdx){
   });
 }
 
+// ---- Sequencer Popup ----
+function openSeqPopup(node){
+  closePopup();
+  const steps=node.steps||[0.5];
+  const mode=node.mode||'loop';
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  popup.style.maxWidth='500px';
+  let stepsHtml='';
+  for(let i=0;i<steps.length;i++){
+    stepsHtml+=`<div style="display:flex;align-items:center;gap:4px;margin:2px 0">
+      <span style="font-size:10px;color:#666;min-width:18px">${i+1}</span>
+      <input type="range" class="seq-step-slider" data-step="${i}" min="0" max="100" value="${Math.round(steps[i]*100)}" style="flex:1;height:14px">
+      <input type="number" class="seq-step-num" data-step="${i}" min="0" max="100" value="${Math.round(steps[i]*100)}" style="width:45px;background:#1a1a2e;border:1px solid #333;color:#ccc;font-size:11px;padding:2px 4px;border-radius:3px">
+    </div>`;
+  }
+  popup.innerHTML=`
+    <h3>Sequencer</h3>
+    <div class="cond-row"><label>Steps</label><input id="sp-len" type="number" min="1" max="32" value="${steps.length}" style="width:50px;background:#1a1a2e;border:1px solid #333;color:#ccc;padding:2px 4px;border-radius:3px"></div>
+    <div class="cond-row"><label>Mode</label><select id="sp-mode" style="background:#1a1a2e;border:1px solid #333;color:#ccc;padding:2px 4px;border-radius:3px">
+      <option value="loop"${mode==='loop'?' selected':''}>Loop</option>
+      <option value="oneshot"${mode==='oneshot'?' selected':''}>One-shot</option>
+      <option value="pingpong"${mode==='pingpong'?' selected':''}>Ping-pong</option>
+    </select></div>
+    <div id="sp-steps" style="max-height:300px;overflow-y:auto;margin:8px 0;padding-right:4px">${stepsHtml}</div>
+    <div class="cond-btns">
+      <div id="sp-ok">OK</div>
+      <div class="del-btn" id="sp-del">Delete</div>
+    </div>
+  `;
+  document.body.appendChild(popup);
+  // Sync slider <-> number
+  popup.querySelectorAll('.seq-step-slider').forEach(sl=>{
+    sl.addEventListener('input',()=>{
+      const num=popup.querySelector('.seq-step-num[data-step="'+sl.dataset.step+'"]');
+      if(num)num.value=sl.value;
+    });
+  });
+  popup.querySelectorAll('.seq-step-num').forEach(num=>{
+    num.addEventListener('input',()=>{
+      const sl=popup.querySelector('.seq-step-slider[data-step="'+num.dataset.step+'"]');
+      if(sl)sl.value=num.value;
+    });
+  });
+  // Change step count
+  document.getElementById('sp-len').addEventListener('change',()=>{
+    const newLen=Math.max(1,Math.min(32,parseInt(document.getElementById('sp-len').value)||8));
+    const curSteps=[];
+    popup.querySelectorAll('.seq-step-slider').forEach(sl=>{curSteps[parseInt(sl.dataset.step)]=parseInt(sl.value)/100});
+    while(curSteps.length<newLen)curSteps.push(0.5);
+    const stepsDiv=document.getElementById('sp-steps');
+    let html='';
+    for(let i=0;i<newLen;i++){
+      const v=Math.round((curSteps[i]||0.5)*100);
+      html+=`<div style="display:flex;align-items:center;gap:4px;margin:2px 0">
+        <span style="font-size:10px;color:#666;min-width:18px">${i+1}</span>
+        <input type="range" class="seq-step-slider" data-step="${i}" min="0" max="100" value="${v}" style="flex:1;height:14px">
+        <input type="number" class="seq-step-num" data-step="${i}" min="0" max="100" value="${v}" style="width:45px;background:#1a1a2e;border:1px solid #333;color:#ccc;font-size:11px;padding:2px 4px;border-radius:3px">
+      </div>`;
+    }
+    stepsDiv.innerHTML=html;
+    stepsDiv.querySelectorAll('.seq-step-slider').forEach(sl=>{
+      sl.addEventListener('input',()=>{
+        const num2=stepsDiv.querySelector('.seq-step-num[data-step="'+sl.dataset.step+'"]');
+        if(num2)num2.value=sl.value;
+      });
+    });
+    stepsDiv.querySelectorAll('.seq-step-num').forEach(num2=>{
+      num2.addEventListener('input',()=>{
+        const sl2=stepsDiv.querySelector('.seq-step-slider[data-step="'+num2.dataset.step+'"]');
+        if(sl2)sl2.value=num2.value;
+      });
+    });
+  });
+  document.getElementById('sp-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    const newSteps=[];
+    popup.querySelectorAll('.seq-step-slider').forEach(sl=>{newSteps[parseInt(sl.dataset.step)]=parseInt(sl.value)/100});
+    send({cmd:'seq_set',id:node.id,steps:newSteps,mode:document.getElementById('sp-mode').value});
+    closePopup();
+  });
+  document.getElementById('sp-del').addEventListener('pointerdown',e=>{
+    e.preventDefault();send({cmd:'seq_delete',id:node.id});closePopup();
+  });
+}
+
+function openSeqCondPopup(node,outIdx){
+  closePopup();
+  const outEntry=(node.outputs||[])[outIdx];
+  if(!outEntry)return;
+  const cond=outEntry.condition||{};
+  const mode=cond.mode||'always';
+  const overlay=document.createElement('div');overlay.className='overlay';overlay.id='popup-overlay';
+  overlay.addEventListener('pointerdown',e=>{e.preventDefault();closePopup()});
+  document.body.appendChild(overlay);
+  const popup=document.createElement('div');popup.className='cond-popup';popup.id='popup-box';
+  popup.innerHTML=`
+    <h3>Output: ${getOutputLabel(outEntry.target)}</h3>
+    <div class="cond-row"><label>Mode</label><select id="cp-mode">
+      <option value="always"${mode==='always'?' selected':''}>Always</option>
+      <option value="prob"${mode==='prob'?' selected':''}>Probability</option>
+    </select></div>
+    <div class="cond-row" id="cp-prob-row" style="display:${mode==='prob'?'flex':'none'}">
+      <label>Prob</label><input id="cp-prob" type="number" min="1" max="100" value="${Math.round((cond.prob||0.5)*100)}" style="width:60px"><span style="font-size:11px;color:#666">%</span>
+    </div>
+    <div class="cond-btns">
+      <div id="cp-ok">OK</div>
+      <div class="del-btn" id="cp-del">Disconnect</div>
+    </div>
+  `;
+  document.body.appendChild(popup);
+  document.getElementById('cp-mode').addEventListener('change',()=>{
+    document.getElementById('cp-prob-row').style.display=document.getElementById('cp-mode').value==='prob'?'flex':'none';
+  });
+  document.getElementById('cp-ok').addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    const m=document.getElementById('cp-mode').value;
+    send({cmd:'seq_set_output_condition',id:node.id,target:outEntry.target,mode:m,
+      prob:parseInt(document.getElementById('cp-prob').value||50)/100});
+    closePopup();
+  });
+  document.getElementById('cp-del').addEventListener('pointerdown',e=>{
+    e.preventDefault();send({cmd:'seq_remove_output',id:node.id,target:outEntry.target});closePopup();
+  });
+}
+
 // ---- Audio Node Settings Popup ----
 function openAudioPopup(node){
   closePopup();
@@ -3420,6 +3741,9 @@ document.getElementById('add-att-btn').addEventListener('pointerdown',e=>{
 });
 document.getElementById('add-off-btn').addEventListener('pointerdown',e=>{
   e.preventDefault();send({cmd:'off_create'});
+});
+document.getElementById('add-seq-btn').addEventListener('pointerdown',e=>{
+  e.preventDefault();send({cmd:'seq_create'});
 });
 document.getElementById('add-aenv-btn').addEventListener('pointerdown',e=>{
   e.preventDefault();send({cmd:'audio_create',type:'envelope'});

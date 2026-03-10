@@ -50,6 +50,9 @@ attenuator_states = {}  # att_id -> {value, scale_mod}
 # Offset runtime state
 offset_states = {}  # off_id -> {value, offset_mod}
 
+# Sequencer runtime state
+sequencer_states = {}  # seq_id -> {step, value}
+
 # Audio runtime state
 audio_buffers = {}       # device_index -> numpy array (latest buffer from device)
 audio_node_buffers = {}  # node_id -> numpy array or dict of arrays (processed audio output)
@@ -93,6 +96,8 @@ def _make_scene_data(sdef):
         "next_offset_id": 1,
         "diagram_positions": {},
         "visible_outputs": [],
+        "sequencer_nodes": [],
+        "next_sequencer_id": 1,
         "audio_nodes": [],
         "next_audio_id": 1,
         "shader_fft_source": None,
@@ -204,6 +209,7 @@ def get_client_config():
         "threshold_nodes": sd.get("threshold_nodes", []),
         "attenuator_nodes": sd.get("attenuator_nodes", []),
         "offset_nodes": sd.get("offset_nodes", []),
+        "sequencer_nodes": sd.get("sequencer_nodes", []),
         "midi_ports": mido.get_input_names(),
         "midi_devices": config.get("midi_devices", []),
         "diagram_positions": sd.get("diagram_positions", {}),
@@ -321,6 +327,10 @@ def write_to_target(target, value):
         oparts = otarget.split(":")
         if len(oparts) >= 2:
             _write_offset_port(int(oparts[0]), oparts[1], value)
+    elif otype == "seq":
+        sparts = otarget.split(":")
+        if len(sparts) >= 2:
+            _write_sequencer_port(int(sparts[0]), sparts[1], value)
 
 
 def fire_logic_input(node_id, slot, visited):
@@ -445,6 +455,10 @@ def _fire_logic_outputs(ln, visited):
             oparts = lo_target.split(":")
             if len(oparts) >= 2:
                 _write_offset_port(int(oparts[0]), oparts[1], 1.0)
+        elif lo_type == "seq":
+            sparts = lo_target.split(":")
+            if len(sparts) >= 2:
+                _write_sequencer_port(int(sparts[0]), sparts[1], 1.0)
 
 
 def _gate_logic_outputs(ln, gate_on):
@@ -525,6 +539,10 @@ def _gate_logic_outputs(ln, gate_on):
             oparts = otarget.split(":")
             if len(oparts) >= 2:
                 _write_offset_port(int(oparts[0]), oparts[1], 1.0 if gate_on else 0.0)
+        elif otype == "seq":
+            sparts = otarget.split(":")
+            if len(sparts) >= 2:
+                _write_sequencer_port(int(sparts[0]), sparts[1], 1.0 if gate_on else 0.0)
 
 
 # ---- Envelope processing ----
@@ -672,6 +690,10 @@ def _write_env_output(target, value):
         oparts = otarget.split(":")
         if len(oparts) >= 2:
             _write_offset_port(int(oparts[0]), oparts[1], value)
+    elif otype == "seq":
+        sparts = otarget.split(":")
+        if len(sparts) >= 2:
+            _write_sequencer_port(int(sparts[0]), sparts[1], value)
 
 
 # ---- LFO processing ----
@@ -811,6 +833,10 @@ def _write_lfo_output(target, value):
         oparts = otarget.split(":")
         if len(oparts) >= 2:
             _write_offset_port(int(oparts[0]), oparts[1], value)
+    elif otype == "seq":
+        sparts = otarget.split(":")
+        if len(sparts) >= 2:
+            _write_sequencer_port(int(sparts[0]), sparts[1], value)
 
 
 def decay_flashes(dt):
@@ -930,6 +956,10 @@ def _fire_threshold_outputs(node, gate_on):
             oparts = otarget.split(":")
             if len(oparts) >= 2:
                 _write_offset_port(int(oparts[0]), oparts[1], 1.0 if gate_on else 0.0)
+        elif otype == "seq":
+            sparts = otarget.split(":")
+            if len(sparts) >= 2:
+                _write_sequencer_port(int(sparts[0]), sparts[1], 1.0 if gate_on else 0.0)
 
 
 # ---- Attenuator processing ----
@@ -1045,6 +1075,82 @@ def _write_node_output(target, value):
         oparts = otarget.split(":")
         if len(oparts) >= 2:
             _write_offset_port(int(oparts[0]), oparts[1], value)
+    elif otype == "seq":
+        sparts = otarget.split(":")
+        if len(sparts) >= 2:
+            _write_sequencer_port(int(sparts[0]), sparts[1], value)
+
+
+# ---- Sequencer processing ----
+
+def _get_sequencer_state(seq_id):
+    if seq_id not in sequencer_states:
+        sequencer_states[seq_id] = {"step": 0, "value": 0.0, "direction": 1}
+    return sequencer_states[seq_id]
+
+
+def _write_sequencer_port(seq_id, port, value):
+    st = _get_sequencer_state(seq_id)
+    if port == "trig" and value > 0.5:
+        # Advance to next step
+        sd = get_active_scene_data()
+        for seq_node in sd.get("sequencer_nodes", []):
+            if seq_node["id"] == seq_id:
+                steps = seq_node.get("steps", [0.5] * 8)
+                mode = seq_node.get("mode", "loop")
+                direction = st.get("direction", 1)
+                next_step = st["step"] + direction
+                if next_step >= len(steps):
+                    if mode == "loop":
+                        next_step = 0
+                    elif mode == "pingpong":
+                        st["direction"] = -1
+                        next_step = max(0, len(steps) - 2)
+                    else:
+                        next_step = len(steps) - 1
+                elif next_step < 0:
+                    if mode == "pingpong":
+                        st["direction"] = 1
+                        next_step = min(1, len(steps) - 1)
+                    else:
+                        next_step = 0
+                st["step"] = next_step
+                st["value"] = steps[next_step] if next_step < len(steps) else 0.0
+                node_flash[f"seq:{seq_id}"] = 1.0
+                # Write outputs
+                _fire_sequencer_outputs(seq_node, st["value"])
+                break
+    elif port == "reset":
+        st["step"] = 0
+        sd = get_active_scene_data()
+        for seq_node in sd.get("sequencer_nodes", []):
+            if seq_node["id"] == seq_id:
+                steps = seq_node.get("steps", [0.5] * 8)
+                st["value"] = steps[0] if steps else 0.0
+                _fire_sequencer_outputs(seq_node, st["value"])
+                break
+
+
+def _fire_sequencer_outputs(seq_node, value):
+    """Write sequencer output value to all connected targets."""
+    for oi, out_entry in enumerate(seq_node.get("outputs", [])):
+        target = out_entry.get("target")
+        if not target:
+            continue
+        oc = out_entry.get("condition", {})
+        oc_mode = oc.get("mode", "always")
+        should_out = True
+        if oc_mode == "prob":
+            should_out = random.random() < oc.get("prob", 1.0)
+        elif oc_mode == "every":
+            ck = ("seq_out", seq_node["id"], oi)
+            midi_counters[ck] = midi_counters.get(ck, 0) + 1
+            should_out = midi_counters[ck] == oc.get("every_pos", 1)
+            if midi_counters[ck] >= oc.get("every_total", 4):
+                midi_counters[ck] = 0
+        if not should_out:
+            continue
+        _write_node_output(target, value)
 
 
 def migrate_config(saved):

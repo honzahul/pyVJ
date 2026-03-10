@@ -6,6 +6,10 @@ uniform float tear, corrupt, displace;
 uniform float noi;
 uniform vec2 R;
 uniform float u_kaleido, u_kaleido_segs, u_kaleido_rot, u_kflip;
+uniform float u_chromatic, u_hue_shift, u_pixelate, u_bloom;
+uniform float u_tunnel, u_mirror, u_spin;
+uniform float u_feedback;
+uniform sampler2D u_feedback_tex;
 
 // Audio data textures (updated every frame by render engine)
 uniform sampler2D u_fft;          // 64x1 — FFT spectrum bands (0-1)

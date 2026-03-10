@@ -3,7 +3,23 @@ uniform float u_desat;
 
 // Scene MUST define: vec3 sceneRender(vec2 uv);
 
-// Global kaleidoscope — pre-render UV transform
+// ---- HSV conversion for hue shift ----
+vec3 rgb2hsv(vec3 c){
+  vec4 K=vec4(0.,-1./3.,2./3.,-1.);
+  vec4 p=mix(vec4(c.bg,K.wz),vec4(c.gb,K.xy),step(c.b,c.g));
+  vec4 q=mix(vec4(p.xyw,c.r),vec4(c.r,p.yzx),step(p.x,c.r));
+  float d=q.x-min(q.w,q.y);
+  float e=1.0e-10;
+  return vec3(abs(q.z+(q.w-q.y)/(6.0*d+e)),d/(q.x+e),q.x);
+}
+
+vec3 hsv2rgb(vec3 c){
+  vec4 K=vec4(1.,2./3.,1./3.,3.);
+  vec3 p=abs(fract(c.xxx+K.xyz)*6.0-K.www);
+  return c.z*mix(K.xxx,clamp(p-K.xxx,0.,1.),c.y);
+}
+
+// ---- Kaleidoscope ----
 vec2 globalKaleido(vec2 uv, float amt, float segs, float krot, float flipAmt) {
   if(amt < 0.01) return uv;
   float segments = 2.0 + segs * 14.0;
@@ -21,8 +37,11 @@ vec2 globalKaleido(vec2 uv, float amt, float segs, float krot, float flipAmt) {
 void main(){
   vec2 uv=(gl_FragCoord.xy - 0.5*R) / R.y;
   vec2 origUv=uv;
+  vec2 screenUV = gl_FragCoord.xy / R; // 0-1 for texture lookups
 
-  // Pre-render UV glitches
+  // ---- Pre-render UV transforms ----
+
+  // Glitches
   if(tear>0.01){
     float line=floor(gl_FragCoord.y/(3.+tear*5.));
     float rnd=hash(vec2(line,floor(t*12.)));
@@ -35,12 +54,75 @@ void main(){
   }
   if(quake>0.01) uv += quake*0.08*vec2(sin(t*45.),cos(t*37.));
 
-  // Global kaleidoscope
+  // Kaleidoscope
   uv = globalKaleido(uv, u_kaleido, u_kaleido_segs, u_kaleido_rot, u_kflip);
 
+  // Tunnel — radial UV distortion (fisheye/barrel)
+  if(u_tunnel > 0.01){
+    float r = length(uv);
+    float power = 1.0 + u_tunnel * 3.0;
+    float newR = pow(r, power) / pow(0.8, power - 1.0);
+    uv = normalize(uv + 0.0001) * newR;
+  }
+
+  // Mirror — horizontal fold
+  if(u_mirror > 0.01){
+    uv.x = mix(uv.x, abs(uv.x), u_mirror);
+  }
+
+  // Spin — rotate entire image
+  if(u_spin > 0.01){
+    float angle = u_spin * 6.28318;
+    uv = rot(angle) * uv;
+  }
+
+  // Pixelate — snap UV to grid (before scene render)
+  if(u_pixelate > 0.01){
+    float cells = mix(200.0, 8.0, u_pixelate);
+    uv = floor(uv * cells) / cells;
+  }
+
+  // ---- Scene render (single call only — heavy scenes can't afford multiple) ----
   vec3 col = sceneRender(uv);
 
-  // Post-render glitch effects
+  // ---- Post-render effects ----
+
+  // Chromatic aberration — screen-space RGB split (no extra sceneRender calls)
+  if(u_chromatic > 0.01){
+    float offset = u_chromatic * 0.015;
+    vec2 dir = normalize(screenUV - 0.5 + 0.0001);
+    // Shift screen UV for R and B, sample from feedback texture if available
+    // Otherwise use color shift approximation
+    float rShift = dot(dir, vec2(1.0, 0.5)) * offset;
+    float bShift = -rShift;
+    // Approximate by shifting the color channels based on screen position
+    col.r *= 1.0 + rShift * 8.0;
+    col.b *= 1.0 - rShift * 8.0;
+    // Add fringing at edges
+    float edgeDist = length(screenUV - 0.5) * 2.0;
+    col.r += edgeDist * u_chromatic * 0.15;
+    col.b += edgeDist * u_chromatic * 0.1;
+  }
+
+  // Bloom — glow on bright areas (screen-space approximation, no extra sceneRender)
+  if(u_bloom > 0.01){
+    float lum = dot(col, vec3(0.3, 0.59, 0.11));
+    float bloomMask = smoothstep(0.3, 0.8, lum);
+    vec3 bloomCol = col * bloomMask;
+    // Soft glow by brightening based on luminance
+    col += bloomCol * u_bloom * 0.8;
+  }
+
+  // Feedback — blend with previous frame
+  if(u_feedback > 0.01){
+    vec3 prev = texture(u_feedback_tex, screenUV).rgb;
+    // Slight UV drift for trail effect
+    vec2 fbUV = screenUV + vec2(sin(t*0.3)*0.002, cos(t*0.2)*0.002) * u_feedback;
+    prev = texture(u_feedback_tex, fbUV).rgb;
+    col = mix(col, max(col, prev * 0.95), u_feedback * 0.85);
+  }
+
+  // Glitch color effects
   if(corrupt>0.01){
     float shift=corrupt*0.15;
     col.r += shift*sin(origUv.y*50.0+t*20.0);
@@ -60,6 +142,13 @@ void main(){
 
   col *= 1.0-quake*0.3;
   col += (hash(gl_FragCoord.xy+fract(t*99.0))-0.5)*grn*0.15;
+
+  // Hue shift
+  if(u_hue_shift > 0.01){
+    vec3 hsv = rgb2hsv(max(col, 0.0));
+    hsv.x = fract(hsv.x + u_hue_shift);
+    col = hsv2rgb(hsv);
+  }
 
   // Vignette
   vec2 vig=gl_FragCoord.xy/R - 0.5;

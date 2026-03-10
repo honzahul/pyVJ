@@ -562,6 +562,69 @@ async def websocket_endpoint(ws: WebSocket):
                                 break
                         break
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
+            # ---- Sequencer ----
+            elif cmd == "seq_create":
+                sd = config["scene_data"][config["scene"]]
+                sid = sd.get("next_sequencer_id", 1)
+                node = {"id": sid, "steps": [0.5] * 8, "mode": "loop", "outputs": []}
+                sd.setdefault("sequencer_nodes", []).append(node)
+                sd["next_sequencer_id"] = sid + 1
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "seq_delete":
+                sd = config["scene_data"][config["scene"]]
+                sid = int(data["id"])
+                sd["sequencer_nodes"] = [n for n in sd.get("sequencer_nodes", []) if n["id"] != sid]
+                prefix = f"seq:{sid}:"
+                sd["midi_routes"] = [r for r in sd.get("midi_routes", []) if not r["output"].startswith(prefix)]
+                for nlist_key in ("logic_nodes", "envelope_nodes", "lfo_nodes", "threshold_nodes", "attenuator_nodes", "offset_nodes", "sequencer_nodes"):
+                    for n in sd.get(nlist_key, []):
+                        n["outputs"] = [o for o in n.get("outputs", []) if not o.get("target", "").startswith(prefix)]
+                st.rebuild_route_index()
+                st.sequencer_states.pop(sid, None)
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "seq_set":
+                sd = config["scene_data"][config["scene"]]
+                sid = int(data["id"])
+                for n in sd.get("sequencer_nodes", []):
+                    if n["id"] == sid:
+                        if "steps" in data: n["steps"] = [float(v) for v in data["steps"]]
+                        if "mode" in data: n["mode"] = data["mode"]
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "seq_add_output":
+                sd = config["scene_data"][config["scene"]]
+                sid = int(data["id"])
+                target = data["target"]
+                for n in sd.get("sequencer_nodes", []):
+                    if n["id"] == sid:
+                        outputs = n.setdefault("outputs", [])
+                        if not any(o["target"] == target for o in outputs):
+                            outputs.append({"target": target, "condition": {}})
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "seq_remove_output":
+                sd = config["scene_data"][config["scene"]]
+                sid = int(data["id"])
+                target = data["target"]
+                for n in sd.get("sequencer_nodes", []):
+                    if n["id"] == sid:
+                        n["outputs"] = [o for o in n.get("outputs", []) if o["target"] != target]
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
+            elif cmd == "seq_set_output_condition":
+                sd = config["scene_data"][config["scene"]]
+                sid = int(data["id"])
+                target = data["target"]
+                cond = {"mode": data.get("mode", "always"), "prob": float(data.get("prob", 0.5)),
+                        "every_pos": int(data.get("every_pos", 1)), "every_total": int(data.get("every_total", 4))}
+                for n in sd.get("sequencer_nodes", []):
+                    if n["id"] == sid:
+                        for o in n.get("outputs", []):
+                            if o["target"] == target:
+                                o["condition"] = cond
+                                break
+                        break
+                st.broadcast_sync({"type": "config", "config": get_client_config()})
             # ---- Devices ----
             elif cmd == "midi_add_device":
                 port_name = data.get("port")
@@ -808,6 +871,8 @@ def _build_save_data(config, DISPLAY):
             "next_attenuator_id": sd.get("next_attenuator_id", 1),
             "offset_nodes": sd.get("offset_nodes", []),
             "next_offset_id": sd.get("next_offset_id", 1),
+            "sequencer_nodes": sd.get("sequencer_nodes", []),
+            "next_sequencer_id": sd.get("next_sequencer_id", 1),
             "diagram_positions": sd.get("diagram_positions", {}),
             "visible_outputs": sd.get("visible_outputs", []),
             "audio_nodes": sd.get("audio_nodes", []),
@@ -853,6 +918,8 @@ def _apply_config(config, saved, DISPLAY):
                 sd["next_attenuator_id"] = saved_sd.get("next_attenuator_id", 1)
                 sd["offset_nodes"] = saved_sd.get("offset_nodes", [])
                 sd["next_offset_id"] = saved_sd.get("next_offset_id", 1)
+                sd["sequencer_nodes"] = saved_sd.get("sequencer_nodes", [])
+                sd["next_sequencer_id"] = saved_sd.get("next_sequencer_id", 1)
                 sd["diagram_positions"] = saved_sd.get("diagram_positions", {})
                 sd["visible_outputs"] = saved_sd.get("visible_outputs", [])
                 sd["audio_nodes"] = saved_sd.get("audio_nodes", [])

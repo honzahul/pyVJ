@@ -189,6 +189,24 @@ void main(){
                 except KeyError: pass
             print(f"Quality: {scale:.0%} ({rw}x{rh} -> {w}x{h})")
 
+        # --- Feedback ping-pong textures ---
+        fb_texA = None
+        fb_texB = None
+        fb_fboA = None
+        fb_fboB = None
+        fb_flip = False  # which buffer is "previous"
+
+        def rebuild_feedback(tw, th):
+            nonlocal fb_texA, fb_texB, fb_fboA, fb_fboB
+            for obj in [fb_texA, fb_texB, fb_fboA, fb_fboB]:
+                if obj: obj.release()
+            fb_texA = ctx.texture((tw, th), 4)
+            fb_texA.filter = (moderngl.LINEAR, moderngl.LINEAR)
+            fb_texB = ctx.texture((tw, th), 4)
+            fb_texB.filter = (moderngl.LINEAR, moderngl.LINEAR)
+            fb_fboA = ctx.framebuffer(color_attachments=[fb_texA])
+            fb_fboB = ctx.framebuffer(color_attachments=[fb_texB])
+
         # --- Audio textures (FFT, waveform, spectrogram) ---
         FFT_SIZE = 64
         WAVE_SIZE = 512
@@ -204,8 +222,10 @@ void main(){
         spect_buffer = np.zeros((SPECT_ROWS, FFT_SIZE), dtype=np.uint8)
 
         # Bind sampler uniforms for all programs
+        FEEDBACK_TEX_LOC = 4
         for pname, p in progs.items():
-            for uname, loc in [('u_fft', 1), ('u_wave', 2), ('u_spectrogram', 3)]:
+            for uname, loc in [('u_fft', 1), ('u_wave', 2), ('u_spectrogram', 3),
+                                ('u_feedback_tex', FEEDBACK_TEX_LOC)]:
                 try:
                     p[uname].value = loc
                 except KeyError:
@@ -252,6 +272,7 @@ void main(){
             q = p["quality"]["value"]
             if abs(q - current_scale) > 0.01:
                 rebuild_fbo(q)
+                rebuild_feedback(rw, rh)
 
             spd = p["speed"]["value"]
             slow_val = config["triggers"]["slow"]["value"]
@@ -432,6 +453,14 @@ void main(){
             su('u_kaleido_segs', p.get("kaleido_segs", {}).get("value", 0.3))
             su('u_kaleido_rot', p.get("kaleido_rot", {}).get("value", 0.0))
             su('u_kflip', config["triggers"].get("kflip", {}).get("value", 0.0))
+            su('u_chromatic', p.get("chromatic", {}).get("value", 0.0))
+            su('u_hue_shift', p.get("hue_shift", {}).get("value", 0.0))
+            su('u_pixelate', p.get("pixelate", {}).get("value", 0.0))
+            su('u_bloom', p.get("bloom", {}).get("value", 0.0))
+            su('u_tunnel', p.get("tunnel", {}).get("value", 0.0))
+            su('u_mirror', p.get("mirror", {}).get("value", 0.0))
+            su('u_spin', p.get("spin", {}).get("value", 0.0))
+            su('u_feedback', p.get("feedback", {}).get("value", 0.0))
 
             # Per-scene uniforms (dynamic from uniform map)
             umap = uniform_maps.get(active_scene, {"params": {}, "triggers": {}})
@@ -450,10 +479,22 @@ void main(){
             audio_wave_tex.use(location=2)
             audio_spect_tex.use(location=3)
 
+            # Bind previous feedback frame for the shader
+            fb_prev_tex = fb_texB if fb_flip else fb_texA
+            if fb_prev_tex:
+                fb_prev_tex.use(location=FEEDBACK_TEX_LOC)
+
             fbo.use()
             ctx.viewport = (0, 0, rw, rh)
             ctx.clear()
             vao.render(moderngl.TRIANGLE_STRIP)
+
+            # Copy rendered frame into feedback buffer (ping-pong)
+            if fb_fboA and fb_fboB:
+                fb_dst_fbo = fb_fboA if fb_flip else fb_fboB
+                ctx.copy_framebuffer(fb_dst_fbo, fbo)
+                fb_flip = not fb_flip
+
             ctx.screen.use()
             ctx.viewport = (0, 0, w, h)
             fbo_tex.use(location=0)

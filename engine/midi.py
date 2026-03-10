@@ -138,6 +138,10 @@ class MidiEngine:
                                                 st._start_lfo(lid)
                                             elif lport in ("amp", "rate"):
                                                 st._write_lfo_port(lid, lport, 1.0)
+                                    elif otype == "seq":
+                                        sparts = otarget.split(":")
+                                        if len(sparts) >= 2:
+                                            st._write_sequencer_port(int(sparts[0]), sparts[1], 1.0)
                             st.broadcast_sync({"type": "midi_activity", "key": clock_key, "value": 1.0})
                         continue
 
@@ -246,6 +250,10 @@ class MidiEngine:
                                 oparts = otarget.split(":")
                                 if len(oparts) >= 2:
                                     st._write_offset_port(int(oparts[0]), oparts[1], 0.0)
+                            elif otype == "seq":
+                                sparts = otarget.split(":")
+                                if len(sparts) >= 2:
+                                    st._write_sequencer_port(int(sparts[0]), sparts[1], 0.0)
                             continue
                         if is_note_off:
                             continue
@@ -351,6 +359,10 @@ class MidiEngine:
                                         cur = ost["value"] if oport == "in" else ost["offset_mod"]
                                         mapped = 0.0 if cur > 0.5 else mapped
                                     st._write_offset_port(oid, oport, mapped)
+                            elif otype == "seq":
+                                sparts = otarget.split(":")
+                                if len(sparts) >= 2:
+                                    st._write_sequencer_port(int(sparts[0]), sparts[1], mapped)
 
                     for ak in activity_keys:
                         st.broadcast_sync({"type": "midi_activity", "key": ak, "value": midi_value})
