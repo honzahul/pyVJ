@@ -1,228 +1,275 @@
-// City scene — per-scene uniforms
-uniform float u_p0, u_p1, u_p2, u_p3;  // cloudcover, cloudspeed, edgeglow, orbspeed
-uniform float u_t0, u_t1, u_t2;         // edgepulse, orbs, rays
+// Abandoned street — post-apocalyptic first-person scene
+// approach, lampglow, fog, figure, wavepos, wavewidth, decay, sway
+uniform float u_p0, u_p1, u_p2, u_p3, u_p4, u_p5, u_p6, u_p7;
+// blackout, lightning, figuremove, wavetrig, flickerburst
+uniform float u_t0, u_t1, u_t2, u_t3, u_t4;
 
-float cityMap(vec3 p){
-  float ground = p.y;
-  float block = 6.0;
-  float road = 2.0;
-  vec2 cellID = floor(p.xz / block);
-  vec2 cellP = mod(p.xz, block) - block*0.5;
-  float roadDist = min(abs(cellP.x), abs(cellP.y));
-  bool isRoad = roadDist > (block - road)*0.5;
-  float d = ground;
-  if(!isRoad){
-    float bH = 1.0 + hash(cellID) * 8.0;
-    float bW = 1.2 + hash(cellID+0.5) * 0.8;
-    vec3 bp = vec3(cellP.x, p.y - bH*0.5, cellP.y);
-    d = min(d, sdBox(bp, vec3(bW, bH*0.5, bW)));
-  }
-  return d;
+// Street geometry constants
+const float STREET_W = 3.0;
+const float BUILDING_DEPTH = 4.0;
+const float LAMP_SPACING = 8.0;
+const float LAMP_HEIGHT = 3.5;
+const float LAMP_RADIUS = 0.06;
+const float LAMP_BULB_R = 0.15;
+const int   NUM_LAMPS = 12;
+
+// ---- SDF helpers ----
+
+float sdCylY(vec3 p, float r, float h) {
+    float dy = abs(p.y) - h;
+    float dx = length(p.xz) - r;
+    return min(max(dx, dy), 0.0) + length(max(vec2(dx, dy), 0.0));
 }
 
-vec3 cityNormal(vec3 p){
-  vec2 e=vec2(0.01,0);
-  return normalize(vec3(
-    cityMap(p+e.xyy)-cityMap(p-e.xyy),
-    cityMap(p+e.yxy)-cityMap(p-e.yxy),
-    cityMap(p+e.yyx)-cityMap(p-e.yyx)
-  ));
+float buildingHeight(vec2 id) {
+    return 4.0 + hash(id) * 12.0;
 }
 
-vec3 sceneRender(vec2 uv){
-  // Camera: fly straight down a street
-  float flySpd = 2.0 + u_p1 * 5.0;
-  float camZ = t * flySpd;
-  float camX = sin(t*0.04)*0.4;
-  float camH = 2.2 + zm*4.0 + sin(t*0.11)*0.3;
-  vec3 ro = vec3(camX, camH + quake*2.0*sin(t*30.0), camZ);
-  vec3 ta = vec3(camX*0.3, camH - 0.8, camZ + 25.0);
-  float zmF = 0.8 + zm * 1.0;
+// ---- Scene SDF ----
 
-  vec3 fwd=normalize(ta-ro);
-  vec3 right=normalize(cross(fwd,vec3(0,1,0)));
-  vec3 up=cross(right,fwd);
-  vec3 rd=normalize(fwd*zmF + uv.x*right + uv.y*up);
+float streetMap(vec3 p, float approach, float figureVis, float swayAmt, float decay) {
+    float d = p.y; // ground plane
 
-  // Raymarch
-  float d2=0.0, md=0.0;
-  for(int i=0;i<48;i++){
-    md=cityMap(ro+rd*d2);
-    if(md<0.01 || d2>60.0) break;
-    d2+=md*0.8;
-  }
-
-  // Sky
-  vec3 skyCol = mix(vec3(0.008,0.008,0.012), vec3(0.02,0.018,0.025), max(rd.y,0.0));
-  if(u_p0 > 0.01 && rd.y > 0.0){
-    float ct = (20.0-ro.y)/rd.y;
-    if(ct > 0.0){
-      vec2 cp = (ro.xz+rd.xz*ct)*0.05;
-      float cn = nse(cp + t*u_p1*0.02)*nse(cp*2.1+t*u_p1*0.01);
-      skyCol += vec3(0.02,0.02,0.025) * cn * u_p0;
+    // Buildings on both sides
+    for (int side = -1; side <= 1; side += 2) {
+        float sx = float(side);
+        float bx = p.x - sx * (STREET_W + BUILDING_DEPTH * 0.5);
+        float cellZ = LAMP_SPACING;
+        float iz = floor(p.z / cellZ);
+        float lz = mod(p.z, cellZ) - cellZ * 0.5;
+        vec2 bid = vec2(float(side), iz);
+        float bh = buildingHeight(bid);
+        // Decay: some buildings partially collapsed
+        bh *= 1.0 - decay * 0.4 * step(0.6, hash(bid + 99.0));
+        float bw = BUILDING_DEPTH * 0.45;
+        d = min(d, sdBox(vec3(bx, p.y - bh * 0.5, lz), vec3(bw, bh * 0.5, cellZ * 0.4)));
     }
-  }
-  vec3 col = skyCol;
 
-  if(md < 0.1){
-    vec3 p = ro+rd*d2;
-    vec3 n = cityNormal(p);
-
-    float block = 6.0;
-    vec2 cellID = floor(p.xz / block);
-    vec2 cellP = mod(p.xz, block) - block*0.5;
-    float bH = 1.0 + hash(cellID) * 8.0;
-    float bID = hash(cellID);
-    bool isGround = p.y < 0.05;
-
-    vec3 lDir = normalize(vec3(0.2,0.6,-0.3));
-    float diff = max(dot(n,lDir),0.0)*0.15;
-    float amb = 0.04;
-
-    if(isGround){
-      col = vec3(0.025,0.025,0.03) * (diff + amb);
-      float roadDist = min(abs(cellP.x), abs(cellP.y));
-      float lineM = abs(roadDist - 2.0);
-      col += vec3(0.03,0.03,0.02) * (1.0 - smoothstep(0.0, 0.06, lineM));
-
-      float spd = 0.4 + pulse * 1.5;
-      float roadX = abs(cellP.x);
-      float roadZ = abs(cellP.y);
-      if(roadX > 2.0 && hash(cellID) > 0.7){
-        float carBase = t*spd*(0.15+hash(cellID)*0.1) + hash(cellID*3.0);
-        float carZ = fract(carBase) * block - block*0.5;
-        float carWZ = cellID.y*block + block*0.5 + carZ;
-        float dzC = p.z - carWZ;
-        float dxC = abs(cellP.x) - 2.5;
-        float dd = length(vec2(dzC, dxC));
-        col += vec3(0.8) * exp(-dd*dd*25.0) * 0.4;
-        float behind = max(-dzC, 0.0);
-        float trailF = exp(-behind*0.35);
-        float trailW = exp(-dxC*dxC*25.0);
-        float trailMask = smoothstep(0.0, 0.15, -dzC);
-        col += vec3(0.7) * trailF * trailW * trailMask * 0.5;
-      }
-      if(roadZ > 2.0 && hash(cellID+7.0) > 0.8){
-        float carBase = t*spd*(0.12+hash(cellID+20.0)*0.1) + hash(cellID*4.0);
-        float carX = fract(carBase) * block - block*0.5;
-        float carWX = cellID.x*block + block*0.5 + carX;
-        float dxC = p.x - carWX;
-        float dzC = abs(cellP.y) - 2.5;
-        float dd = length(vec2(dxC, dzC));
-        col += vec3(0.8) * exp(-dd*dd*25.0) * 0.4;
-        float behind = max(-dxC, 0.0);
-        float trailF = exp(-behind*0.35);
-        float trailW = exp(-dzC*dzC*25.0);
-        float trailMask = smoothstep(0.0, 0.15, -dxC);
-        col += vec3(0.7) * trailF * trailW * trailMask * 0.5;
-      }
-
-      if(roadX > 2.0 && roadZ > 2.0){
-        float tlHash = hash(cellID*17.0);
-        float cycle = mod(t*0.3 + tlHash*20.0, 3.0);
-        vec3 tlCol;
-        if(cycle < 1.0) tlCol = vec3(0.8,0.08,0.05);
-        else if(cycle < 1.5) tlCol = vec3(0.8,0.5,0.05);
-        else tlCol = vec3(0.08,0.7,0.1);
-        if(tlHash > 0.35){
-          vec2 tlP = vec2(abs(cellP.x)-2.3, abs(cellP.y)-2.3);
-          float tlD = length(tlP);
-          float glow = exp(-tlD*tlD*1.5) * 0.18;
-          float haze = exp(-tlD*0.6) * 0.04;
-          col += tlCol * (glow + haze);
+    // Lamp posts on both sides
+    for (int i = 0; i < NUM_LAMPS; i++) {
+        float fi = float(i);
+        float lz = fi * LAMP_SPACING + LAMP_SPACING * 0.5;
+        for (int side = -1; side <= 1; side += 2) {
+            float lx = float(side) * STREET_W * 0.85;
+            vec3 lp = p - vec3(lx, 0.0, lz);
+            float post = sdCylY(lp - vec3(0, LAMP_HEIGHT * 0.5, 0), LAMP_RADIUS, LAMP_HEIGHT * 0.5);
+            float bulb = sdSph(lp - vec3(0, LAMP_HEIGHT, 0), LAMP_BULB_R);
+            d = min(d, min(post, bulb));
         }
-      }
+    }
 
-      if(u_p0 > 0.01){
-        float wet = nse(p.xz*2.0+t*0.05) * u_p0;
-        col += col * wet * 1.2;
-      }
+    // Humanoid silhouette at far end
+    if (figureVis > 0.01) {
+        float figZ = LAMP_SPACING * float(NUM_LAMPS) + 5.0
+                   - approach * LAMP_SPACING * float(NUM_LAMPS) * 0.6;
+        float swX = sin(t * 0.3) * swayAmt * 0.5;
+        float swY = sin(t * 0.2 + 1.0) * swayAmt * 0.15;
+        vec3 fp = p - vec3(swX, 0.0, figZ);
+        float head  = sdSph(fp - vec3(0, 3.8 + swY, 0), 0.35);
+        float torso = sdBox(fp - vec3(0, 2.5, 0), vec3(0.5, 1.0, 0.25));
+        float legL  = sdCylY(fp - vec3(-0.2, 0.8, 0), 0.12, 0.8);
+        float legR  = sdCylY(fp - vec3( 0.2, 0.8, 0), 0.12, 0.8);
+        float fig = min(head, min(torso, min(legL, legR)));
+        d = min(d, fig);
+    }
 
-    } else {
-      col = vec3(0.0);
-      bool wallX = abs(n.x) > 0.5;
-      bool wallZ = abs(n.z) > 0.5;
-      if(wallX || wallZ){
-        vec2 wUV;
-        if(wallX) wUV = vec2(p.z, p.y);
-        else wUV = vec2(p.x, p.y);
-        vec2 wGrid = fract(wUV * vec2(1.5, 2.0));
-        vec2 wID = floor(wUV*vec2(1.5,2.0));
-        float flicker = hash(wID + cellID*13.0 + floor(t*0.3 + pulse*3.0));
-        float winThresh = 0.82 - pulse*0.5 - flash*0.3;
-        float winOn = step(winThresh, flicker);
-        float brightHash = hash(wID + cellID*29.0);
-        float brightness = mix(0.12, 0.5, step(0.92, brightHash));
-        float winShape = smoothstep(0.1,0.2,wGrid.x) * (1.0-smoothstep(0.8,0.9,wGrid.x))
-                       * smoothstep(0.1,0.2,wGrid.y) * (1.0-smoothstep(0.8,0.9,wGrid.y));
-        vec3 winCol = vec3(0.5,0.45,0.3);
-        col += winCol * winShape * winOn * brightness * (1.0 + flash * 2.0);
-      }
+    return d;
+}
 
-      if(n.y > 0.5){
-        col = vec3(0.0);
-        if(bID > 0.7){
-          float beacon = pow(sin(t*2.0+bID*10.0)*0.5+0.5, 3.0);
-          float dd = length(cellP);
-          col += vec3(0.8,0.05,0.02) * exp(-dd*dd*3.0) * beacon * 0.4;
+// ---- Normal ----
+
+vec3 streetNormal(vec3 p, float approach, float figureVis, float swayAmt, float decay) {
+    float e = 0.002;
+    float d = streetMap(p, approach, figureVis, swayAmt, decay);
+    return normalize(vec3(
+        streetMap(p + vec3(e,0,0), approach, figureVis, swayAmt, decay) - d,
+        streetMap(p + vec3(0,e,0), approach, figureVis, swayAmt, decay) - d,
+        streetMap(p + vec3(0,0,e), approach, figureVis, swayAmt, decay) - d
+    ));
+}
+
+// ---- Lamp brightness system ----
+
+float lampBrightness(int idx, float wavePos, float waveWidth, float lampGlow,
+                     float blackout, float waveTrig, float flickerBurst) {
+    float fi = float(idx);
+    float norm = fi / float(NUM_LAMPS);
+
+    // Per-lamp random flicker
+    float flickBase = hash(vec2(fi, floor(t * 3.0 + fi * 7.0)));
+    float flick = smoothstep(0.4, 0.6, flickBase);
+
+    // Audio reactivity
+    float audio = bass() * 1.5 + mid() * 0.3;
+
+    // Wave mask — manual + triggered sweep
+    float waveCenter = wavePos + waveTrig * fract(t * 0.8);
+    float waveMask = 1.0 - smoothstep(0.0, max(waveWidth, 0.05), abs(norm - fract(waveCenter)));
+
+    // Flicker burst — all lamps go wild
+    float burst = flickerBurst * step(0.3, hash(vec2(fi, floor(t * 12.0))));
+
+    // Combine
+    float brightness = lampGlow * (flick * 0.5 + audio * 0.5 + burst) * max(waveMask, 0.15);
+    brightness *= (1.0 - blackout);
+
+    return clamp(brightness, 0.0, 1.0);
+}
+
+// ---- Main render ----
+
+vec3 sceneRender(vec2 uv) {
+    float approach    = u_p0;
+    float lampGlow    = u_p1;
+    float fogDensity  = u_p2;
+    float figureVis   = u_p3;
+    float wavePos     = u_p4;
+    float waveWidth   = u_p5;
+    float decay       = u_p6;
+    float swayAmt     = u_p7;
+
+    float blackout     = u_t0;
+    float lightning    = u_t1;
+    float figureMove   = u_t2;
+    float waveTrig     = u_t3;
+    float flickerBurst = u_t4;
+
+    // Figure move trigger adds to approach
+    float effApproach = clamp(approach + figureMove * 0.3, 0.0, 1.0);
+
+    // Camera — first person at walking height
+    float camY = 1.6 + quake * 0.5 * sin(t * 30.0);
+    vec3 ro = vec3(0.0, camY, 2.0);
+    vec3 ta = vec3(0.0, 2.0, 50.0 + effApproach * 40.0);
+
+    float fov = 0.8 + zm * 0.5;
+    vec3 fwd = normalize(ta - ro);
+    vec3 right = normalize(cross(fwd, vec3(0, 1, 0)));
+    vec3 up = cross(right, fwd);
+    vec3 rd = normalize(fwd * fov + uv.x * right + uv.y * up);
+
+    // Dark sky with ominous horizon glow
+    vec3 skyCol = vec3(0.005, 0.005, 0.008);
+    float horizGlow = exp(-abs(rd.y) * 8.0) * figureVis * 0.15;
+    skyCol += vec3(0.08, 0.02, 0.01) * horizGlow;
+
+    // Raymarch
+    float totalDist = 0.0;
+    float md;
+    bool hit = false;
+
+    for (int i = 0; i < 80; i++) {
+        vec3 p = ro + rd * totalDist;
+        md = streetMap(p, effApproach, figureVis, swayAmt, decay);
+        if (md < 0.005) { hit = true; break; }
+        if (totalDist > 120.0) break;
+        totalDist += md * 0.8;
+    }
+
+    vec3 col = skyCol;
+
+    if (hit) {
+        vec3 p = ro + rd * totalDist;
+        vec3 n = streetNormal(p, effApproach, figureVis, swayAmt, decay);
+
+        // Check if we hit the silhouette
+        float figZ = LAMP_SPACING * float(NUM_LAMPS) + 5.0
+                   - effApproach * LAMP_SPACING * float(NUM_LAMPS) * 0.6;
+        bool isFigure = (figureVis > 0.01) && (abs(p.z - figZ) < 3.0)
+                      && (p.y > 0.3) && (abs(p.x) < 1.5);
+
+        if (isFigure) {
+            // Silhouette — very dark, absorbs light
+            col = vec3(0.005);
+            // Faint red rim light from behind
+            float rim = pow(1.0 - max(dot(n, normalize(ro - p)), 0.0), 3.0);
+            col += vec3(0.06, 0.01, 0.005) * rim * figureVis;
+        } else {
+            // Dark material
+            float isGround = step(0.5, 1.0 - step(0.1, p.y));
+            vec3 matCol = mix(vec3(0.015), vec3(0.02, 0.02, 0.025), isGround);
+
+            // Minimal ambient + directional
+            float amb = 0.02;
+            float diff = max(dot(n, normalize(vec3(0.3, 0.8, 0.2))), 0.0) * 0.05;
+            col = matCol * (amb + diff);
+
+            // Ground: cracks + faded road markings
+            if (p.y < 0.05) {
+                float crack = nse(p.xz * 3.0) * nse(p.xz * 7.0 + 3.0);
+                col -= vec3(0.008) * smoothstep(0.15, 0.3, crack) * decay;
+                float centerLine = smoothstep(0.08, 0.0, abs(p.x));
+                col += vec3(0.02, 0.02, 0.01) * centerLine * (1.0 - decay * 0.8);
+            }
+
+            // Building windows — mostly dark, rare faint glow
+            if (abs(n.x) > 0.5 && p.y > 0.5) {
+                vec2 wUV = vec2(p.z, p.y);
+                vec2 wGrid = fract(wUV * vec2(0.8, 1.2));
+                vec2 wID = floor(wUV * vec2(0.8, 1.2));
+                float winShape = smoothstep(0.1, 0.2, wGrid.x) * (1.0 - smoothstep(0.8, 0.9, wGrid.x))
+                               * smoothstep(0.1, 0.2, wGrid.y) * (1.0 - smoothstep(0.8, 0.9, wGrid.y));
+                float winOn = step(0.96, hash(wID + 13.0)) * 0.08;
+                col += vec3(0.3, 0.25, 0.15) * winShape * winOn;
+            }
+
+            // Lamp light pools on surfaces
+            for (int i = 0; i < NUM_LAMPS; i++) {
+                float bright = lampBrightness(i, wavePos, waveWidth, lampGlow,
+                                              blackout, waveTrig, flickerBurst);
+                if (bright < 0.01) continue;
+                float lz = float(i) * LAMP_SPACING + LAMP_SPACING * 0.5;
+                for (int side = -1; side <= 1; side += 2) {
+                    float lx = float(side) * STREET_W * 0.85;
+                    vec3 lampPos = vec3(lx, LAMP_HEIGHT, lz);
+                    vec3 toLight = lampPos - p;
+                    float dist = length(toLight);
+                    float atten = 1.0 / (1.0 + dist * dist * 0.08);
+                    float ndotl = max(dot(n, normalize(toLight)), 0.0);
+                    vec3 lampCol = vec3(0.8, 0.5, 0.15); // warm sodium
+                    col += lampCol * bright * atten * ndotl * 1.5;
+                }
+            }
+
+            // Lightning illumination
+            if (lightning > 0.01) {
+                col += vec3(0.15, 0.15, 0.18) * lightning * max(dot(n, vec3(0, 1, 0)), 0.0);
+                col += vec3(0.05) * lightning;
+            }
         }
-      }
 
-      if(u_p2 > 0.01){
-        float bW = 1.2 + hash(cellID+0.5)*0.8;
-        float edgeD = 100.0;
-        if(abs(n.x) > 0.5){
-          float ey = abs(abs(cellP.y) - bW);
-          edgeD = min(ey, min(abs(p.y - bH), p.y));
-        } else if(abs(n.z) > 0.5){
-          float ex = abs(abs(cellP.x) - bW);
-          edgeD = min(ex, min(abs(p.y - bH), p.y));
-        } else if(n.y > 0.5){
-          edgeD = min(abs(abs(cellP.x)-bW), abs(abs(cellP.y)-bW));
+        // Fog
+        float fogF = 1.0 - exp(-totalDist * totalDist * 0.0003 * (1.0 + fogDensity * 6.0));
+        fogF *= (1.0 - lightning * 0.5); // lightning cuts fog
+        col = mix(col, skyCol, fogF);
+    }
+
+    // Lamp glow halos (screen space, after fog)
+    for (int i = 0; i < NUM_LAMPS; i++) {
+        float bright = lampBrightness(i, wavePos, waveWidth, lampGlow,
+                                      blackout, waveTrig, flickerBurst);
+        if (bright < 0.01) continue;
+        float lz = float(i) * LAMP_SPACING + LAMP_SPACING * 0.5;
+        for (int side = -1; side <= 1; side += 2) {
+            float lx = float(side) * STREET_W * 0.85;
+            vec3 lampPos = vec3(lx, LAMP_HEIGHT, lz);
+            vec3 v = lampPos - ro;
+            float tRay = dot(v, rd);
+            if (tRay < 0.0) continue;
+            float perpDist = length(v - rd * tRay);
+            float distAtten = 1.0 / (1.0 + tRay * tRay * 0.01);
+            float halo = exp(-perpDist * perpDist * 8.0) * bright * distAtten;
+            float fogHalo = exp(-tRay * 0.02 * (1.0 + fogDensity * 3.0));
+            col += vec3(0.8, 0.5, 0.15) * halo * fogHalo * 0.6;
         }
-        float em = 1.0 - smoothstep(0.0, 0.06, edgeD);
-        float lt = 1.0 + u_t0*3.0;
-        col += vec3(0.7) * em * lt * u_p2 * 0.4;
-      }
     }
 
-    float fogD = 1.0 - exp(-d2*d2*0.0006*(1.0+fogA*4.0));
-    col = mix(col, skyCol, fogD);
-  }
+    // Lightning sky flash
+    col += vec3(0.08, 0.08, 0.1) * lightning;
 
-  col += flash * 0.2;
-  col *= 1.0 + pulse * 0.3;
+    // Global effects
+    col += flash * 0.15;
+    col *= 1.0 + pulse * 0.2;
 
-  // Orbs: dim red floating embers
-  if(u_t1 > 0.01){
-    float ospd = u_p3*2.0+0.3;
-    for(int i=0;i<5;i++){
-      float fi=float(i);
-      vec3 oP = vec3(sin(t*ospd*0.2+fi*1.3)*8.0, 4.0+sin(t*ospd*0.3+fi)*2.0, ro.z+cos(t*ospd*0.15+fi*1.7)*8.0);
-      vec3 v = oP - ro;
-      float tR = max(dot(v,rd),0.0);
-      float rpD = length(v - rd*tR);
-      col += vec3(0.6,0.08,0.03) * exp(-rpD*rpD*4.0) * u_t1 * 0.4;
-    }
-  }
-
-  // Rays: dim red searchlights
-  if(u_t2 > 0.01){
-    for(int i=0;i<3;i++){
-      float fi=float(i);
-      vec3 bO = vec3(hash(vec2(fi,0.0))*20.0-10.0, 0.0, ro.z + hash(vec2(fi,1.0))*20.0-10.0);
-      float angle = t*0.3+fi*2.09;
-      vec3 bDir = normalize(vec3(sin(angle)*0.3, 1.0, cos(angle)*0.3));
-      vec3 v = bO - ro;
-      vec3 cr = cross(rd, bDir);
-      float denom = dot(cr,cr);
-      if(denom > 0.001){
-        float perp = abs(dot(v, cr)) / sqrt(denom);
-        float beam = exp(-perp*perp*2.0) * u_t2 * 0.08;
-        col += vec3(0.6,0.06,0.03) * beam;
-      }
-    }
-  }
-
-  return col;
+    return col;
 }
