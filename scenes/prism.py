@@ -1,0 +1,26 @@
+SCENE_DEF = {
+    "name": "prism",
+    "label": "Prism",
+    "shader": "prism.glsl",
+    "desat": 0.3,
+    "params": {
+        "segments":  {"value": 0.3, "min": 0.0, "max": 1.0, "label": "Segments",  "uniform": "u_p0"},
+        "krot":      {"value": 0.0, "min": 0.0, "max": 1.0, "label": "K-Rotate",  "uniform": "u_p1"},
+        "deform":    {"value": 0.0, "min": 0.0, "max": 1.0, "label": "Deform",    "uniform": "u_p2"},
+        "mirror":    {"value": 0.5, "min": 0.0, "max": 1.0, "label": "Mirror",    "uniform": "u_p3"},
+        "fracture":  {"value": 0.0, "min": 0.0, "max": 1.0, "label": "Fracture",  "uniform": "u_p4"},
+        "hue":       {"value": 0.0, "min": 0.0, "max": 1.0, "label": "Hue",       "uniform": "u_p5"},
+        "wiremix":   {"value": 0.0, "min": 0.0, "max": 1.0, "label": "Wire Mix",  "uniform": "u_p6"},
+        "pzoom":     {"value": 0.5, "min": 0.0, "max": 1.0, "label": "P-Zoom",    "uniform": "u_p7"},
+        "spin":      {"value": 0.3, "min": 0.0, "max": 1.0, "label": "Spin",      "uniform": "u_p8"},
+        "chromatic": {"value": 0.0, "min": 0.0, "max": 1.0, "label": "Chromatic",  "uniform": "u_p9"},
+    },
+    "triggers": {
+        "shatter":  {"label": "Shatter",      "uniform": "u_t0"},
+        "flip":     {"label": "Mirror Flip",  "uniform": "u_t1"},
+        "gburst":   {"label": "Glitch Burst", "uniform": "u_t2"},
+        "morph":    {"label": "Morph",         "uniform": "u_t3"},
+        "invert":   {"label": "Invert",        "uniform": "u_t4"},
+        "strobe":   {"label": "Strobe",        "uniform": "u_t5"},
+    },
+}

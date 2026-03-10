@@ -26,8 +26,16 @@ import sys
 
 def _discover_scenes():
     if getattr(sys, 'frozen', False):
-        # Frozen: import known scene modules directly
-        _names = ["clouds", "city", "forest", "planet"]
+        # Frozen: discover from shader files bundled in _MEIPASS
+        _meipass = Path(getattr(sys, '_MEIPASS', ''))
+        _shader_dir = _meipass / "shaders"
+        if _shader_dir.is_dir():
+            _names = sorted(
+                p.stem for p in _shader_dir.glob('*.glsl')
+                if not p.stem.startswith('_') and p.stem != 'vertex'
+            )
+        else:
+            _names = []
     else:
         # Normal: auto-discover from filesystem
         _names = [
