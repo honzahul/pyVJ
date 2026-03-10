@@ -3,6 +3,21 @@ uniform float u_desat;
 
 // Scene MUST define: vec3 sceneRender(vec2 uv);
 
+// Global kaleidoscope — pre-render UV transform
+vec2 globalKaleido(vec2 uv, float amt, float segs, float krot, float flipAmt) {
+  if(amt < 0.01) return uv;
+  float segments = 2.0 + segs * 14.0;
+  float a = atan(uv.y, uv.x) + krot * 6.28318 + t * 0.05;
+  float r = length(uv);
+  float segAngle = 6.28318 / max(2.0, segments);
+  a = mod(a, segAngle);
+  float mirrorMix = step(0.5, fract(a / segAngle * 0.5));
+  a = mix(a, segAngle - a, mirrorMix);
+  a = mix(a, -a, flipAmt * 0.5);
+  vec2 kuv = vec2(cos(a), sin(a)) * r;
+  return mix(uv, kuv, amt);
+}
+
 void main(){
   vec2 uv=(gl_FragCoord.xy - 0.5*R) / R.y;
   vec2 origUv=uv;
@@ -19,6 +34,9 @@ void main(){
     if(rnd > 0.75-displace*0.3) uv += (vec2(hash(block+0.1),hash(block+0.2))-0.5)*displace*0.4;
   }
   if(quake>0.01) uv += quake*0.08*vec2(sin(t*45.),cos(t*37.));
+
+  // Global kaleidoscope
+  uv = globalKaleido(uv, u_kaleido, u_kaleido_segs, u_kaleido_rot, u_kflip);
 
   vec3 col = sceneRender(uv);
 

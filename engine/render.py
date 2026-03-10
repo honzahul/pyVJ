@@ -428,6 +428,10 @@ void main(){
             su('corrupt', config["triggers"]["corrupt"]["value"] * p["corrupt_amt"]["value"])
             su('displace', config["triggers"]["displace"]["value"] * p["displace_amt"]["value"])
             su('noi', config["triggers"]["noise"]["value"] * p["noise_amt"]["value"])
+            su('u_kaleido', p.get("kaleido", {}).get("value", 0.0))
+            su('u_kaleido_segs', p.get("kaleido_segs", {}).get("value", 0.3))
+            su('u_kaleido_rot', p.get("kaleido_rot", {}).get("value", 0.0))
+            su('u_kflip', config["triggers"].get("kflip", {}).get("value", 0.0))
 
             # Per-scene uniforms (dynamic from uniform map)
             umap = uniform_maps.get(active_scene, {"params": {}, "triggers": {}})

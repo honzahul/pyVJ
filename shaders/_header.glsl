@@ -5,6 +5,7 @@ uniform float pulse, flash, quake;
 uniform float tear, corrupt, displace;
 uniform float noi;
 uniform vec2 R;
+uniform float u_kaleido, u_kaleido_segs, u_kaleido_rot, u_kflip;
 
 // Audio data textures (updated every frame by render engine)
 uniform sampler2D u_fft;          // 64x1 — FFT spectrum bands (0-1)

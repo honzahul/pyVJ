@@ -11,6 +11,9 @@ DEFAULT_CONFIG = {
         "grain":   {"value": 0.25, "min": 0.0, "max": 1.0, "label": "Grain"},
         "quality": {"value": 0.5, "min": 0.25, "max": 1.0, "label": "Quality"},
         "desat":   {"value": 0.8, "min": 0.0, "max": 1.0, "label": "Desaturate"},
+        "kaleido":      {"value": 0.0, "min": 0.0, "max": 1.0, "label": "Kaleido"},
+        "kaleido_segs": {"value": 0.3, "min": 0.0, "max": 1.0, "label": "K-Segments"},
+        "kaleido_rot":  {"value": 0.0, "min": 0.0, "max": 1.0, "label": "K-Rotate"},
         "quake_amt":    {"value": 1.0, "min": 0.0, "max": 1.0, "label": "Quake Amt"},
         "tear_amt":     {"value": 1.0, "min": 0.0, "max": 1.0, "label": "Tear Amt"},
         "corrupt_amt":  {"value": 1.0, "min": 0.0, "max": 1.0, "label": "Corrupt Amt"},
@@ -29,6 +32,7 @@ DEFAULT_CONFIG = {
         "noise":     {"label": "\u2593 Static",    "value": 0.0},
         "slow":      {"label": "\u25f7 Slow",      "value": 0.0},
         "wireframe": {"label": "\u2b21 Wire",      "value": 0.0},
+        "kflip":     {"label": "\u25c7 K-Flip",    "value": 0.0},
     },
 
     # Per-scene data — populated at startup from scene registry
