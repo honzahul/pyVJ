@@ -27,6 +27,7 @@ class AudioEngine:
         self.streams = {}       # device_index -> sd.InputStream
         self.ring_buffers = {}  # device_index -> numpy ring buffer
         self.write_pos = {}     # device_index -> int (write position in ring buffer)
+        self.channel_mode = {}  # device_index -> "mix"|"left"|"right"
         self.lock = threading.Lock()
         self.RING_SIZE = 8192   # samples in ring buffer
         self.env_states = {}    # node_id -> {"smooth": 0.0}
@@ -44,7 +45,16 @@ class AudioEngine:
     def _make_callback(self, dev_idx):
         """Create audio callback for a device that writes into ring buffer."""
         def callback(indata, frames, time_info, status):
-            mono = indata[:, 0] if indata.ndim > 1 else indata.flatten()
+            mode = self.channel_mode.get(dev_idx, "mix")
+            if indata.ndim > 1 and indata.shape[1] >= 2:
+                if mode == "left":
+                    mono = indata[:, 0]
+                elif mode == "right":
+                    mono = indata[:, 1]
+                else:  # "mix"
+                    mono = np.mean(indata, axis=1)
+            else:
+                mono = indata[:, 0] if indata.ndim > 1 else indata.flatten()
             with self.lock:
                 rb = self.ring_buffers.get(dev_idx)
                 if rb is None:
@@ -114,12 +124,16 @@ class AudioEngine:
                     try:
                         sr = dev_cfg.get("sample_rate", 44100)
                         bs = dev_cfg.get("buffer_size", 1024)
+                        ch_mode = dev_cfg.get("channel", "mix")
+                        max_ch = d["max_input_channels"]
+                        hw_channels = min(max_ch, 2) if max_ch >= 2 else 1
+                        self.channel_mode[idx] = ch_mode
                         with self.lock:
                             self.ring_buffers[idx] = np.zeros(self.RING_SIZE, dtype=np.float32)
                             self.write_pos[idx] = 0
                         stream = sd.InputStream(
                             device=dev_id,
-                            channels=1,
+                            channels=hw_channels,
                             samplerate=sr,
                             blocksize=bs,
                             dtype='float32',
@@ -127,9 +141,13 @@ class AudioEngine:
                         )
                         stream.start()
                         self.streams[idx] = stream
-                        print(f"Audio Dev {idx} opened: {port_name} @ {sr}Hz buf={bs}")
+                        print(f"Audio Dev {idx} opened: {port_name} @ {sr}Hz buf={bs} ch={hw_channels} mode={ch_mode}")
                     except Exception as e:
                         print(f"Audio Dev {idx} error opening {port_name}: {e}")
+
+            # Sync channel mode for running devices (no restart needed)
+            for idx, dev_cfg in desired.items():
+                self.channel_mode[idx] = dev_cfg.get("channel", "mix")
 
             time.sleep(0.5)
 

@@ -7,6 +7,17 @@
     "grain": 0.08,
     "quality": 0.52,
     "desat": 1.0,
+    "kaleido": 0.0,
+    "kaleido_segs": 0.3,
+    "kaleido_rot": 0.0,
+    "chromatic": 0.0,
+    "hue_shift": 0.0,
+    "pixelate": 0.0,
+    "bloom": 0.0,
+    "tunnel": 0.0,
+    "mirror": 0.0,
+    "spin": 0.0,
+    "feedback": 0.0,
     "quake_amt": 0.05,
     "tear_amt": 0.06,
     "corrupt_amt": 0.06,
@@ -36,6 +47,8 @@
       "next_attenuator_id": 1,
       "offset_nodes": [],
       "next_offset_id": 1,
+      "sequencer_nodes": [],
+      "next_sequencer_id": 1,
       "diagram_positions": {
         "input:dev:1:ch3:note:36": {
           "x": 35.3333740234375,
@@ -126,6 +139,8 @@
       "next_attenuator_id": 1,
       "offset_nodes": [],
       "next_offset_id": 1,
+      "sequencer_nodes": [],
+      "next_sequencer_id": 1,
       "diagram_positions": {
         "input:dev:1:ch3:note:36": {
           "x": 10,
@@ -171,10 +186,15 @@
     },
     "city": {
       "params": {
-        "cloudcover": 0.3,
-        "cloudspeed": 0.4,
-        "edgeglow": 0.0,
-        "orbspeed": 0.4
+        "speed": 0.3,
+        "lampglow": 0.5,
+        "streetfog": 0.4,
+        "rift": 0.3,
+        "wavepos": 0.0,
+        "wavewidth": 0.3,
+        "decay": 0.3,
+        "riftpulse": 0.2,
+        "approach": 0.0
       },
       "midi_routes": [],
       "logic_nodes": [],
@@ -190,6 +210,8 @@
       "next_attenuator_id": 1,
       "offset_nodes": [],
       "next_offset_id": 1,
+      "sequencer_nodes": [],
+      "next_sequencer_id": 1,
       "diagram_positions": {},
       "visible_outputs": [],
       "audio_nodes": [],
@@ -427,6 +449,8 @@
       "next_attenuator_id": 1,
       "offset_nodes": [],
       "next_offset_id": 1,
+      "sequencer_nodes": [],
+      "next_sequencer_id": 1,
       "diagram_positions": {
         "input:dev:1:ch3:note:36": {
           "x": 463.75,
@@ -668,6 +692,8 @@
       "next_attenuator_id": 1,
       "offset_nodes": [],
       "next_offset_id": 1,
+      "sequencer_nodes": [],
+      "next_sequencer_id": 1,
       "diagram_positions": {
         "input:dev:1:ch3:note:36": {
           "x": 10,
@@ -841,6 +867,8 @@
       "next_attenuator_id": 1,
       "offset_nodes": [],
       "next_offset_id": 1,
+      "sequencer_nodes": [],
+      "next_sequencer_id": 1,
       "diagram_positions": {
         "input:dev:1:ch3:note:36": {
           "x": 10,
@@ -904,21 +932,132 @@
       "midi_routes": [],
       "logic_nodes": [],
       "envelope_nodes": [],
-      "lfo_nodes": [],
-      "threshold_nodes": [],
+      "lfo_nodes": [
+        {
+          "id": 1,
+          "wave": "sine",
+          "rate": 1.0,
+          "sync": false,
+          "div": 24,
+          "amp": 1.0,
+          "outputs": [
+            {
+              "target": "thr:1:val",
+              "condition": {}
+            }
+          ]
+        }
+      ],
+      "threshold_nodes": [
+        {
+          "id": 1,
+          "threshold": 0.09,
+          "mode": "trigger",
+          "outputs": [
+            {
+              "target": "seq:1:trig",
+              "condition": {}
+            }
+          ]
+        }
+      ],
       "next_route_id": 1,
       "next_logic_id": 1,
       "next_env_id": 1,
-      "next_lfo_id": 1,
-      "next_threshold_id": 1,
+      "next_lfo_id": 2,
+      "next_threshold_id": 2,
       "attenuator_nodes": [],
       "next_attenuator_id": 1,
       "offset_nodes": [],
       "next_offset_id": 1,
-      "diagram_positions": {},
-      "visible_outputs": [],
-      "audio_nodes": [],
-      "next_audio_id": 1,
+      "sequencer_nodes": [
+        {
+          "id": 1,
+          "steps": [
+            0.02,
+            0.11,
+            0.28,
+            0.34,
+            0.45,
+            0.74,
+            0.87,
+            1.0
+          ],
+          "mode": "loop",
+          "outputs": [
+            {
+              "target": "param:kaleido",
+              "condition": {}
+            }
+          ]
+        }
+      ],
+      "next_sequencer_id": 2,
+      "diagram_positions": {
+        "input:dev:1:ch3:note:36": {
+          "x": 10,
+          "y": 10
+        },
+        "input:dev:1:ch4:note:36": {
+          "x": 10,
+          "y": 74
+        },
+        "input:dev:1:ch1:note:36": {
+          "x": 10,
+          "y": 138
+        },
+        "input:dev:1:ch8:note:36": {
+          "x": 10,
+          "y": 202
+        },
+        "input:dev:1:ch11:note:36": {
+          "x": 10,
+          "y": 266
+        },
+        "adev:1": {
+          "x": 10,
+          "y": 330
+        },
+        "seq:1": {
+          "x": 963,
+          "y": 543
+        },
+        "audio:1": {
+          "x": 166,
+          "y": 583
+        },
+        "thr:1": {
+          "x": 587,
+          "y": 518
+        },
+        "output:param:kaleido": {
+          "x": 1298,
+          "y": 569
+        },
+        "lfo:1": {
+          "x": 399,
+          "y": 429
+        }
+      },
+      "visible_outputs": [
+        "param:kaleido"
+      ],
+      "audio_nodes": [
+        {
+          "id": 1,
+          "type": "fft",
+          "input": "device:1",
+          "settings": {
+            "bands": 8,
+            "scale": "log",
+            "smoothing": 0.8,
+            "min_db": -60,
+            "max_db": 0
+          },
+          "outputs": []
+        }
+      ],
+      "next_audio_id": 2,
       "shader_fft_source": null,
       "shader_wave_source": null
     },
@@ -944,6 +1083,8 @@
       "next_attenuator_id": 1,
       "offset_nodes": [],
       "next_offset_id": 1,
+      "sequencer_nodes": [],
+      "next_sequencer_id": 1,
       "diagram_positions": {
         "input:dev:1:ch3:note:36": {
           "x": 10.732360097323625,

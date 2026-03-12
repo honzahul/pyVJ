@@ -23,7 +23,7 @@ vec3 hsv2rgb(vec3 c){
 vec2 globalKaleido(vec2 uv, float amt, float segs, float krot, float flipAmt) {
   if(amt < 0.01) return uv;
   float segments = 2.0 + segs * 14.0;
-  float a = atan(uv.y, uv.x) + krot * 6.28318 + t * 0.05;
+  float a = atan(uv.y, uv.x) + krot * 6.28318;
   float r = length(uv);
   float segAngle = 6.28318 / max(2.0, segments);
   a = mod(a, segAngle);
@@ -113,13 +113,25 @@ void main(){
     col += bloomCol * u_bloom * 0.8;
   }
 
-  // Feedback — blend with previous frame
+  // Feedback — blend with previous frame (zoom + rotate + drift)
   if(u_feedback > 0.01){
-    vec3 prev = texture(u_feedback_tex, screenUV).rgb;
-    // Slight UV drift for trail effect
-    vec2 fbUV = screenUV + vec2(sin(t*0.3)*0.002, cos(t*0.2)*0.002) * u_feedback;
-    prev = texture(u_feedback_tex, fbUV).rgb;
-    col = mix(col, max(col, prev * 0.95), u_feedback * 0.85);
+    vec2 fbUV = screenUV - 0.5;
+    // Slow zoom toward center — creates trailing / tunnel effect
+    float zoomAmt = 1.0 - u_feedback * 0.015;
+    fbUV *= zoomAmt;
+    // Gentle rotation for swirl
+    float rotAmt = u_feedback * 0.003 * sin(t * 0.7);
+    fbUV = vec2(fbUV.x*cos(rotAmt)-fbUV.y*sin(rotAmt),
+                fbUV.x*sin(rotAmt)+fbUV.y*cos(rotAmt));
+    // Small drift so trails breathe
+    fbUV += vec2(sin(t*0.3)*0.001, cos(t*0.2)*0.001);
+    fbUV += 0.5;
+    vec3 prev = texture(u_feedback_tex, clamp(fbUV, 0.0, 1.0)).rgb;
+    // Decay: trails fade over time — stronger feedback = slower fade
+    float decay = mix(0.7, 0.97, u_feedback);
+    prev *= decay;
+    // Blend: additive-ish mix — current frame on top of faded trails
+    col = max(col, prev);
   }
 
   // Glitch color effects

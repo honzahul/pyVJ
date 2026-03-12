@@ -510,7 +510,8 @@ function buildAudioDeviceList(){
   let h='';
   if(devices.length===0)h='<span style="font-size:11px;color:#333">No audio devices</span>';
   for(const d of devices){
-    h+='<div class="dev-item"><span class="dev-badge" style="background:#0a3a0a;color:#4CAF50">A'+d.index+'</span><span>'+d.port+' ('+d.sample_rate+'Hz, buf='+d.buffer_size+')</span><span class="del" data-adri="'+d.index+'">x</span></div>';
+    const chLabel=(d.channels||1)>=2?(d.channel==='left'?' L':d.channel==='right'?' R':' L+R'):' mono';
+    h+='<div class="dev-item"><span class="dev-badge" style="background:#0a3a0a;color:#4CAF50">A'+d.index+'</span><span>'+d.port+' ('+d.sample_rate+'Hz, buf='+d.buffer_size+chLabel+')</span><span class="del" data-adri="'+d.index+'">x</span></div>';
   }
   document.getElementById('audio-devices').innerHTML=h;
   document.getElementById('audio-dev-count').textContent=devices.length>0?'('+devices.length+')':'';
@@ -3475,6 +3476,11 @@ function openAudioDevPopup(dev){
       <option value="2048"${dev.buffer_size===2048?' selected':''}>2048</option>
       <option value="4096"${dev.buffer_size===4096?' selected':''}>4096</option>
     </select></div>
+    ${(dev.channels||1)>=2?`<div class="cond-row"><label>Channel</label><select id="adp-ch">
+      <option value="mix"${(dev.channel||'mix')==='mix'?' selected':''}>Mix (L+R)</option>
+      <option value="left"${dev.channel==='left'?' selected':''}>Left</option>
+      <option value="right"${dev.channel==='right'?' selected':''}>Right</option>
+    </select></div>`:''}
     <div class="cond-row"><label>Enabled</label><input id="adp-en" type="checkbox" ${dev.enabled!==false?'checked':''} style="width:auto"></div>
     <div class="cond-btns">
       <div id="adp-ok">OK</div>
@@ -3484,10 +3490,12 @@ function openAudioDevPopup(dev){
   document.body.appendChild(popup);
   document.getElementById('adp-ok').addEventListener('pointerdown',e=>{
     e.preventDefault();
+    const chSel=document.getElementById('adp-ch');
     send({cmd:'audio_device_set',index:dev.index,
       sample_rate:parseInt(document.getElementById('adp-sr').value),
       buffer_size:parseInt(document.getElementById('adp-bs').value),
-      enabled:document.getElementById('adp-en').checked});
+      enabled:document.getElementById('adp-en').checked,
+      ...(chSel?{channel:chSel.value}:{})});
     closePopup();
   });
   document.getElementById('adp-del').addEventListener('pointerdown',e=>{

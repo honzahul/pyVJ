@@ -647,10 +647,16 @@ async def websocket_endpoint(ws: WebSocket):
                     devices = config.get("audio_devices", [])
                     existing_indices = [d["index"] for d in devices]
                     next_idx = max(existing_indices, default=0) + 1
+                    # Look up channel count from available ports
+                    ports = st._get_audio_ports()
+                    port_info = next((p for p in ports if p["name"] == port_name), None)
+                    hw_channels = port_info["channels"] if port_info else 1
                     devices.append({
                         "index": next_idx, "port": port_name, "enabled": True,
                         "buffer_size": int(data.get("buffer_size", 1024)),
                         "sample_rate": int(data.get("sample_rate", 44100)),
+                        "channel": "mix" if hw_channels >= 2 else "mono",
+                        "channels": hw_channels,
                     })
                     config["audio_devices"] = devices
                     st.broadcast_sync({"type": "config", "config": get_client_config()})
@@ -680,6 +686,8 @@ async def websocket_endpoint(ws: WebSocket):
                             d["sample_rate"] = int(data["sample_rate"])
                         if "enabled" in data:
                             d["enabled"] = bool(data["enabled"])
+                        if "channel" in data:
+                            d["channel"] = data["channel"]
                         break
                 st.broadcast_sync({"type": "config", "config": get_client_config()})
             # ---- Audio Nodes ----

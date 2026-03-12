@@ -15,6 +15,14 @@ python vj.py
 
 Web UI: `http://localhost:8765`. Display window opens via Pygame (default 1280x720).
 
+## Build
+
+```bash
+python -m PyInstaller vj.spec --noconfirm
+```
+
+Produces `dist\MIDIVisualServer\MIDIVisualServer.exe`. Uses `build.bat` wrapper or run directly.
+
 ## Project Structure
 
 ```
